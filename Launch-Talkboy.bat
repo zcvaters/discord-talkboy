@@ -26,7 +26,7 @@ if not defined NODEEXE if exist "C:\Program Files\nodejs\node.exe" set "NODEEXE=
 if not defined NODEEXE if exist "%LOCALAPPDATA%\Programs\nodejs\node.exe" set "NODEEXE=%LOCALAPPDATA%\Programs\nodejs\node.exe"
 
 if defined NODEEXE (
-    powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:42070/status' -TimeoutSec 1 | Out-Null } catch { $si = New-CimInstance -ClassName Win32_ProcessStartup -Namespace root/cimv2 -Property @{ ShowWindow = [uint16]0 } -ClientOnly; Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ('\"' + $env:NODEEXE + '\" --expose-gc --max-old-space-size=384 \"' + $env:APPDIR + '\scripts\ai-voice\ai-daemon.mjs\"'); CurrentDirectory = ($env:APPDIR + '\scripts\ai-voice'); ProcessStartupInformation = $si } | Out-Null }"
+    powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:42070/status' -TimeoutSec 1 | Out-Null } catch { Start-Process -FilePath $env:NODEEXE -ArgumentList @('--expose-gc','--max-old-space-size=1536',($env:APPDIR + '\scripts\ai-voice\ai-daemon.mjs')) -WorkingDirectory ($env:APPDIR + '\scripts\ai-voice') -WindowStyle Hidden }"
 )
 
 REM 3. Open Studio UI in Edge app window (fall back to x64 Edge or default browser)

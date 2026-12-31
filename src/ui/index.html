@@ -3068,12 +3068,17 @@ async function pollLocalAiDaemon() {
     const sttLabel = isParakeet ? 'Parakeet TDT' : 'Whisper Small';
     const fullStack = (a.kokoro === 'ready' && a.whisper === 'ready' && a.miniLm === 'ready' && a.speakerCamPP === 'ready');
     let txt = 'Free Neural AI', cls = 'dot violet';
-    if (fullStack) { txt = '6x AI'; cls = 'dot'; }
+    if (!a || a.ok === false) { txt = 'AI Starting...'; cls = 'dot amber'; }
+    else if (fullStack) { txt = '6x AI'; cls = 'dot'; }
     else if (a.kokoro === 'ready' && a.whisper === 'ready') { txt = isParakeet ? 'Parakeet + Kokoro' : 'Kokoro + Small'; cls = 'dot'; }
     else if (a.whisper === 'ready') { txt = sttLabel; cls = 'dot cyan'; }
     else if (a.whisper === 'loading' || a.kokoro === 'loading') { txt = 'Loading Local AI'; cls = 'dot amber'; }
+    else if (a.whisper === 'error') { txt = 'STT Error'; cls = 'dot rose'; }
     el.textContent = txt; dot.className = cls;
-    if (sb) sb.textContent = `${sttLabel}: ${a.whisper || 'off'} • CAM++: ${a.speakerCamPP || 'off'} • CED: ${a.audioTagger || 'off'} • MiniLM: ${a.miniLm || 'off'} • Kokoro: ${a.kokoro || 'off'}`;
+    if (sb) {
+      const errHint = a && a.whisperErr ? ` (${String(a.whisperErr).slice(0, 60)})` : '';
+      sb.textContent = `${sttLabel}: ${(a && a.whisper) || 'off'}${errHint} • CAM++: ${(a && a.speakerCamPP) || 'off'} • CED: ${(a && a.audioTagger) || 'off'} • MiniLM: ${(a && a.miniLm) || 'off'} • Kokoro: ${(a && a.kokoro) || 'off'}`;
+    }
   } catch {}
 }
 async function toggleHearSelf() { applyStatus(await apiPost('/api/sidetone?on=' + (hearMyself ? 0 : 1))); }

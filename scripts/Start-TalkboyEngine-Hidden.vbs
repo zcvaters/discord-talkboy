@@ -25,5 +25,5 @@ End If
 Set nodeProcs = wmi.ExecQuery("Select * from Win32_Process Where CommandLine Like '%ai-daemon.mjs%'")
 If nodeProcs.Count = 0 Then
     sh.CurrentDirectory = rootDir & "\scripts\ai-voice"
-    sh.Run """" & nodeExe & """ --expose-gc --max-old-space-size=384 """ & rootDir & "\scripts\ai-voice\ai-daemon.mjs""", 0, False
+    sh.Run """" & nodeExe & """ --expose-gc --max-old-space-size=1536 """ & rootDir & "\scripts\ai-voice\ai-daemon.mjs""", 0, False
 End If

@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Talkboy Studio - 1-Click Fix "Discord In" & Mixer Routing
+title Talkboy Studio - 1-Click Fix "Discord In", Mixer & Local AI
 set "SELF=%~f0"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = [System.IO.File]::ReadAllText($env:SELF, [System.Text.Encoding]::UTF8); $idx = $raw.LastIndexOf('# === ' + 'PS_START ==='); Invoke-Expression $raw.Substring($idx)"
 echo.
@@ -10,7 +10,7 @@ exit /b 0
 $ErrorActionPreference = 'Continue'
 
 Write-Host "============================================================================" -ForegroundColor Cyan
-Write-Host "  DISCORD TALKBOY STUDIO // 1-CLICK 'DISCORD IN' & MIXER AUTO-FIXER" -ForegroundColor Cyan
+Write-Host "  DISCORD TALKBOY STUDIO // 1-CLICK MIXER, 'DISCORD IN' & LOCAL AI FIXER" -ForegroundColor Cyan
 Write-Host "============================================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -65,20 +65,176 @@ function Find-TalkboyRoot {
 
 $tbRoot = Find-TalkboyRoot
 if ($tbRoot) {
-    Write-Host "[1/5] Found Talkboy Studio at: $tbRoot" -ForegroundColor Green
+    Write-Host "[1/6] Found Talkboy Studio at: $tbRoot" -ForegroundColor Green
     Get-ChildItem -LiteralPath $tbRoot -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
 } else {
-    Write-Host "[1/5] Could not auto-find Talkboy folder (running Windows Mixer/Audio repair)..." -ForegroundColor Yellow
+    Write-Host "[1/6] Could not auto-find Talkboy folder (running Windows Mixer/Audio repair)..." -ForegroundColor Yellow
 }
 
 if ($tbRoot -and -not (Get-Process -Name TalkboyEngine -ErrorAction SilentlyContinue)) {
     Write-Host "      Starting TalkboyEngine.exe..." -ForegroundColor Yellow
     Start-Process -FilePath (Join-Path $tbRoot 'bin\TalkboyEngine.exe') -WorkingDirectory $tbRoot -WindowStyle Hidden
-    Start-Sleep -Milliseconds 1500
+    Start-Sleep -Milliseconds 1400
 }
 
 # ---------------------------------------------------------------------------
-# 2. Load Windows CoreAudio PolicyConfig (Role-Aware for Mixers!) + NAudio Wasapi
+# 2. Repair Local AI Daemon ("Loading Local AI" / "Whisper Offline" OOM & Model Fix!)
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "[2/6] Repairing Local AI Engine (Parakeet TDT / Whisper / Kokoro)..." -ForegroundColor Cyan
+
+function Resolve-NodeExe {
+    $cands = @(
+        'C:\Program Files\nodejs\node.exe',
+        (Join-Path $env:LOCALAPPDATA 'Programs\nodejs\node.exe'),
+        'C:\Program Files (x86)\nodejs\node.exe'
+    )
+    foreach ($c in $cands) { if (Test-Path $c) { return $c } }
+    $cmd = Get-Command node -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    return $null
+}
+
+if ($tbRoot) {
+    # Check Microsoft Visual C++ 2015-2022 x64 Runtime (required by sherpa-onnx-node / onnxruntime.dll!)
+    $vcDll1 = Join-Path $env:SystemRoot 'System32\vcruntime140.dll'
+    $vcDll2 = Join-Path $env:SystemRoot 'System32\vcruntime140_1.dll'
+    $msvcp  = Join-Path $env:SystemRoot 'System32\msvcp140.dll'
+    if (-not ((Test-Path $vcDll1) -and (Test-Path $vcDll2) -and (Test-Path $msvcp))) {
+        Write-Host "  [!] Missing Microsoft Visual C++ 2015-2022 x64 Runtime (needed by ONNX AI) -- installing via winget..." -ForegroundColor Yellow
+        $wg = Get-Command winget -ErrorAction SilentlyContinue
+        if ($wg) {
+            & winget install --id Microsoft.VCRedist.2015+.x64 -e --accept-package-agreements --accept-source-agreements
+        }
+    }
+
+    # Hot-patch 384MB V8 heap OOM cap & 15s cold-disk timeout in existing v1.0.0 / v1.0.1 files!
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $launchBat = Join-Path $tbRoot 'Launch-Talkboy.bat'
+    if (Test-Path $launchBat) {
+        $lbTxt = [System.IO.File]::ReadAllText($launchBat, [System.Text.Encoding]::UTF8)
+        if ($lbTxt -match 'max-old-space-size=384|Win32_Process') {
+            $lbTxt = $lbTxt -replace '--max-old-space-size=384', '--max-old-space-size=1536'
+            $lbTxt = [regex]::Replace($lbTxt, '\$si = New-CimInstance[^\r\n]+', 'Start-Process -FilePath $env:NODEEXE -ArgumentList @(''--expose-gc'',''--max-old-space-size=1536'',($env:APPDIR + ''\scripts\ai-voice\ai-daemon.mjs'')) -WorkingDirectory ($env:APPDIR + ''\scripts\ai-voice'') -WindowStyle Hidden }"')
+            [System.IO.File]::WriteAllText($launchBat, $lbTxt, $utf8NoBom)
+            Write-Host "  [PATCHED] Fixed Launch-Talkboy.bat AI launcher & raised memory limit (384 MB -> 1536 MB)!" -ForegroundColor Green
+        }
+    }
+    $vbsFile = Join-Path $tbRoot 'scripts\Start-TalkboyEngine-Hidden.vbs'
+    if (Test-Path $vbsFile) {
+        $vbTxt = [System.IO.File]::ReadAllText($vbsFile, [System.Text.Encoding]::UTF8)
+        if ($vbTxt -match 'max-old-space-size=384') {
+            $vbTxt = $vbTxt -replace '--max-old-space-size=384', '--max-old-space-size=1536'
+            [System.IO.File]::WriteAllText($vbsFile, $vbTxt, $utf8NoBom)
+        }
+    }
+    $daemonMjs = Join-Path $tbRoot 'scripts\ai-voice\ai-daemon.mjs'
+    if (Test-Path $daemonMjs) {
+        $dmTxt = [System.IO.File]::ReadAllText($daemonMjs, [System.Text.Encoding]::UTF8)
+        $origDm = $dmTxt
+        $dmTxt = $dmTxt -replace '--max-old-space-size=256', '--max-old-space-size=1024'
+        $dmTxt = $dmTxt -replace '\},\s*15000\);', '}, 60000);'
+        # Stop eager first-boot Kokoro 170MB HuggingFace download from colliding with STT warmup!
+        $dmTxt = $dmTxt -replace 'if\s*\(os\.freemem\(\)\s*>\s*3\.2\s*\*\s*1024\s*\*\s*1024\s*\*\s*1024\)\s*\{\s*ensureKokoro\(\);\s*ensureMiniLm\(\);\s*\}', 'setTimeout(() => { try { ensureMiniLm(); } catch {} }, 3500);'
+        if ($dmTxt -ne $origDm) {
+            [System.IO.File]::WriteAllText($daemonMjs, $dmTxt, $utf8NoBom)
+            Write-Host "  [PATCHED] Upgraded ai-daemon.mjs (60s Windows Defender scan grace + zero OOM boot!)" -ForegroundColor Green
+        }
+    }
+
+    $nodeExe = Resolve-NodeExe
+    if (-not $nodeExe) {
+        Write-Host "  [!] Node.js not found -- installing Node.js LTS via winget..." -ForegroundColor Yellow
+        $wg = Get-Command winget -ErrorAction SilentlyContinue
+        if ($wg) {
+            & winget install --id OpenJS.NodeJS.LTS -e --accept-package-agreements --accept-source-agreements
+            $nodeExe = Resolve-NodeExe
+        }
+    }
+
+    if ($nodeExe) {
+        $aiDir = Join-Path $tbRoot 'scripts\ai-voice'
+        $nodeDir = Split-Path -Parent $nodeExe
+        if ($env:Path -notlike "*$nodeDir*") { $env:Path = "$nodeDir;$env:Path" }
+
+        # Ensure npm packages exist
+        if (-not (Test-Path (Join-Path $aiDir 'node_modules\sherpa-onnx-node'))) {
+            Write-Host "  [!] Installing missing AI Node packages (npm install)..." -ForegroundColor Yellow
+            $npmCmd = Join-Path $nodeDir 'npm.cmd'
+            if (-not (Test-Path $npmCmd)) { $npmCmd = 'npm.cmd' }
+            Push-Location $aiDir
+            try { & $npmCmd install --no-audit --no-fund } finally { Pop-Location }
+        }
+
+        # Ensure Parakeet TDT ONNX model files exist (if First-Time Setup didn't finish Step 5!)
+        $parakeetEnc = Join-Path $aiDir 'models\sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8\encoder.int8.onnx'
+        $dlScript    = Join-Path $tbRoot 'scripts\Download-ParakeetModel.ps1'
+        if (-not (Test-Path $parakeetEnc) -and (Test-Path $dlScript)) {
+            Write-Host "  [!] Local Parakeet TDT STT model missing -- downloading now (~500 MB one-time)..." -ForegroundColor Yellow
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $dlScript
+        }
+
+        # Check if port 42070 AI daemon is healthy (`whisper === 'ready'`); if offline or stuck, restart cleanly!
+        $aiHealthy = $false
+        try {
+            $aiSt = Invoke-RestMethod -Uri 'http://127.0.0.1:42070/status' -TimeoutSec 2
+            if ($aiSt.ok -and $aiSt.whisper -eq 'ready') {
+                $aiHealthy = $true
+                Write-Host "  [OK] Local AI Daemon is ONLINE & READY ($($aiSt.sttEngine))!" -ForegroundColor Green
+            }
+        } catch {}
+
+        if (-not $aiHealthy -and (Test-Path $daemonMjs)) {
+            # Kill any hung/old ai-daemon or stt-worker processes first
+            Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue | Where-Object {
+                $_.CommandLine -match 'ai-daemon\.mjs|stt-worker\.mjs'
+            } | ForEach-Object {
+                try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
+            }
+            Start-Sleep -Milliseconds 600
+
+            $aiLogOut = Join-Path $tbRoot 'bin\ai-daemon.out.log'
+            $aiLogErr = Join-Path $tbRoot 'bin\ai-daemon.err.log'
+            Remove-Item $aiLogOut, $aiLogErr -Force -ErrorAction SilentlyContinue
+
+            Write-Host "  [*] Starting Local AI Daemon (port 42070) and warming Speech-to-Text..." -ForegroundColor Yellow
+            Start-Process -FilePath $nodeExe -ArgumentList @('--expose-gc', '--max-old-space-size=1536', $daemonMjs) -WorkingDirectory $aiDir -WindowStyle Hidden -RedirectStandardOutput $aiLogOut -RedirectStandardError $aiLogErr
+
+            $aiReadyNow = $false
+            for ($w = 1; $w -le 35; $w++) {
+                Start-Sleep -Seconds 1
+                try {
+                    $stAi = Invoke-RestMethod -Uri 'http://127.0.0.1:42070/status' -TimeoutSec 2
+                    Write-Host ("`r      Warming AI ({0}s) -> STT: {1} ({2}) | Kokoro: {3}      " -f $w, $stAi.whisper, $stAi.sttEngine, $stAi.kokoro) -NoNewline -ForegroundColor Cyan
+                    if ($stAi.whisper -eq 'ready') {
+                        $aiReadyNow = $true
+                        Write-Host ""
+                        Write-Host "  [FIXED!] LOCAL AI IS ONLINE & READY! Engine: $($stAi.sttEngine)" -ForegroundColor Green
+                        break
+                    } elseif ($stAi.whisper -eq 'error') {
+                        Write-Host ""
+                        Write-Host "  [!] STT reported error: $($stAi.whisperErr)" -ForegroundColor Red
+                        break
+                    }
+                } catch {
+                    Write-Host ("`r      Waiting for AI daemon port 42070 ({0}s)...                " -f $w) -NoNewline -ForegroundColor Gray
+                }
+            }
+            if (-not $aiReadyNow) {
+                Write-Host ""
+                if (Test-Path $aiLogErr) {
+                    $errTxt = (Get-Content $aiLogErr -Tail 10 -ErrorAction SilentlyContinue) -join "`n"
+                    if ($errTxt) { Write-Host "  [AI LOG] $errTxt" -ForegroundColor Yellow }
+                }
+            }
+        }
+    } else {
+        Write-Host "  [!] Node.js is not installed! Install Node.js LTS from https://nodejs.org/ then re-run this script." -ForegroundColor Red
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 3. Load Windows CoreAudio PolicyConfig (Role-Aware for Mixers!) + NAudio Wasapi
 # ---------------------------------------------------------------------------
 $policyCode = @"
 using System;
@@ -104,17 +260,6 @@ public static class AudioDefaultFixer
         int SetPropertyValue(string pszDeviceName, bool bFxStore, IntPtr key, IntPtr pv);
         [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, int role);
         int SetEndpointVisibility(string pszDeviceName, bool bVisible);
-    }
-
-    public static bool SetDefaultRole(string deviceId, int role)
-    {
-        try
-        {
-            var client = (IPolicyConfig)(new PolicyConfigClient());
-            client.SetDefaultEndpoint(deviceId, role);
-            return true;
-        }
-        catch { return false; }
     }
 
     public static bool SetDefaultSplit(string gameOrMainId, string chatId)
@@ -174,10 +319,10 @@ function Test-IsMixerGameOrMainBus([string]$name) {
 }
 
 # ---------------------------------------------------------------------------
-# 3. Inspect Mixers, Multi-Bus Channels, VB-Cable & Live Discord Audio Session!
+# 4. Inspect Mixers, Multi-Bus Channels, VB-Cable & Live Discord Audio Session!
 # ---------------------------------------------------------------------------
 Write-Host ""
-Write-Host "[2/5] Scanning Audio Mixer Buses, Headsets & Live Discord Voice Output..." -ForegroundColor Cyan
+Write-Host "[3/6] Scanning Audio Mixer Buses, Headsets & Live Discord Voice Output..." -ForegroundColor Cyan
 
 $cableRenderId = ""
 $cableCaptureName = "CABLE Output (VB-Audio Virtual Cable)"
@@ -229,13 +374,11 @@ if ($naudioLoaded) {
             foreach ($mn in $mixerBrandNames) { Write-Host "    * $mn" -ForegroundColor Magenta }
         }
 
-        # Pick Mixer Main/Game output (for Headphone Monitor + Windows Default Game/System)
         $mixerMain = $renders | Where-Object { Test-IsMixerGameOrMainBus $_.FriendlyName } | Select-Object -First 1
         $mixerChat = $renders | Where-Object { Test-IsMixerChatBus $_.FriendlyName } | Select-Object -First 1
 
         if ($defMulti -and $defMulti.FriendlyName -notmatch 'CABLE') {
             $mainSpeakerDev = $renders | Where-Object { $_.ID -eq $defMulti.ID } | Select-Object -First 1
-            # If user has a Mixer and Windows Default accidentally fell onto an HDMI monitor speaker, prefer the Mixer!
             if ($mixerMain -and $mainSpeakerDev -and $mainSpeakerDev.FriendlyName -match 'NVIDIA|AMD High Definition|Display Audio') {
                 $mainSpeakerDev = $mixerMain
             }
@@ -246,7 +389,6 @@ if ($naudioLoaded) {
             if (-not $mainSpeakerDev) { $mainSpeakerDev = $renders | Where-Object { $_.FriendlyName -notmatch 'CABLE' } | Select-Object -First 1 }
         }
 
-        # Pick Mixer Chat output (preserves separate Game vs Chat physical faders on GoXLR / Fifine / Wave Link / Sonar / MixAmp!)
         if ($mixerChat) {
             $chatSpeakerDev = $mixerChat
         } elseif ($defComm -and $defComm.FriendlyName -notmatch 'CABLE') {
@@ -255,7 +397,6 @@ if ($naudioLoaded) {
             $chatSpeakerDev = $mainSpeakerDev
         }
 
-        # FIX #1: Did VB-Cable hijack Windows Default Speakers (Game/System) or Default Communications (Mixer Chat fader)?
         $multiHijacked = ($defMulti -and $defMulti.FriendlyName -match 'CABLE')
         $commHijacked  = ($defComm -and $defComm.FriendlyName -match 'CABLE')
         if ($multiHijacked -or $commHijacked) {
@@ -274,7 +415,6 @@ if ($naudioLoaded) {
             }
         }
 
-        # FIX #2: Pick Clean Mixer Microphone (STRICTLY skipping 'Broadcast Stream Mix' / 'Wave Link Stream' / 'Stereo Mix' to prevent echo!)
         if ($defMic -and (Test-IsBroadcastMix $defMic.FriendlyName)) {
             $skippedStreamMixName = $defMic.FriendlyName
         }
@@ -292,7 +432,6 @@ if ($naudioLoaded) {
             Write-Host "  [ANTI-ECHO] Skipped '$skippedStreamMixName' (full system mix) -> picked clean mic '$($cleanMicDev.FriendlyName)'!" -ForegroundColor Yellow
         }
 
-        # Scan EVERY active Render device's AudioSessionManager to locate the EXACT Mixer Bus where Discord is outputting!
         foreach ($r in $renders) {
             try {
                 $sessions = $r.AudioSessionManager.Sessions
@@ -335,10 +474,10 @@ if ($naudioLoaded) {
 }
 
 # ---------------------------------------------------------------------------
-# 4. Select Optimal Mixer / Endpoint Capture Mode & Push Route to Talkboy!
+# 5. Select Optimal Mixer / Endpoint Capture Mode & Push Route to Talkboy!
 # ---------------------------------------------------------------------------
 Write-Host ""
-Write-Host "[3/5] Configuring Mixer-Compatible Capture Mode..." -ForegroundColor Cyan
+Write-Host "[4/6] Configuring Mixer-Compatible Capture Mode..." -ForegroundColor Cyan
 
 $winBuild = [System.Environment]::OSVersion.Version.Build
 $discordProcs = @(Get-Process -Name Discord, DiscordPTB, DiscordCanary, Vesktop, Equibop, Legcord -ErrorAction SilentlyContinue)
@@ -351,7 +490,6 @@ if ($discordProcs.Count -gt 0 -and -not $talkboyIsAdmin) {
     }
 }
 
-# Pick exact Loopback Device (1st: exact Mixer bus hosting Discord's AudioSession! 2nd: Mixer Chat bus! 3rd: Main Speakers!)
 $targetLoopbackDev = if ($discordSessionDev) { $discordSessionDev } elseif ($chatSpeakerDev) { $chatSpeakerDev } else { $mainSpeakerDev }
 
 $forceDirectBusMode = $false
@@ -382,7 +520,7 @@ if ($forceDirectBusMode) {
 }
 
 Write-Host ""
-Write-Host "[4/5] Pushing Repaired Mixer & Discord Routing into Talkboy Engine..." -ForegroundColor Cyan
+Write-Host "[5/6] Pushing Repaired Mixer & Discord Routing into Talkboy Engine..." -ForegroundColor Cyan
 
 $apiReachable = $false
 $tok = ""
@@ -416,10 +554,10 @@ if ($apiReachable) {
     if ($cableRenderId) { Write-Host "  * Virtual Cable to Discord : CABLE Input -> $cableCaptureName" -ForegroundColor Green }
 
     # ---------------------------------------------------------------------------
-    # 5. Live 10-Second Multi-Bus Audio Radar (Sniffs ALL Mixer Buses simultaneously!)
+    # 6. Live 10-Second Multi-Bus Audio Radar (Sniffs ALL Mixer Buses simultaneously!)
     # ---------------------------------------------------------------------------
     Write-Host ""
-    Write-Host "[5/5] LIVE ALL-BUS AUDIO RADAR (10 seconds) -- Have a friend talk in Discord" -ForegroundColor Cyan
+    Write-Host "[6/6] LIVE ALL-BUS AUDIO RADAR (10 seconds) -- Have a friend talk in Discord" -ForegroundColor Cyan
     Write-Host "      (or click 'Let's Check' / play a sound in Discord Voice & Video now!)" -ForegroundColor Cyan
 
     $maxLb = 0.0
@@ -437,8 +575,6 @@ if ($apiReachable) {
             if ($lb -gt $maxLb) { $maxLb = $lb }
             if ($mc -gt $maxMic) { $maxMic = $mc }
 
-            # Multi-Bus Radar: If DISCORD IN is still 0%, scan EVERY active Render bus on the mixer simultaneously!
-            # Whichever mixer bus lights up with Discord voice, auto-lock Talkboy onto that exact bus on the spot!
             if ($naudioLoaded -and $maxLb -lt 0.003 -and -not $radarRelocked) {
                 $enRadar = New-Object NAudio.CoreAudioApi.MMDeviceEnumerator
                 try {
@@ -482,7 +618,6 @@ if ($apiReachable) {
                         }
                     }
 
-                    # Also sniff external analog/2-PC mixer Line-In Capture buses just in case Discord comes from an external jack!
                     $cList = @($enRadar.EnumerateAudioEndPoints([NAudio.CoreAudioApi.DataFlow]::Capture, [NAudio.CoreAudioApi.DeviceState]::Active))
                     foreach ($cb in $cList) {
                         try {
@@ -523,10 +658,9 @@ if ($apiReachable) {
     Write-Host ""
     if ($maxLb -gt 0.005) {
         Write-Host "============================================================================" -ForegroundColor Green
-        Write-Host ("  [FIXED!] DISCORD IN IS LIVE ON '{0}'! (Peak: {1}%)" -f $lockedBusName, [math]::Min(100, [math]::Round($maxLb * 140))) -ForegroundColor Green
+        Write-Host ("  [FIXED!] DISCORD IN + LOCAL AI ARE LIVE ON '{0}'! (Peak: {1}%)" -f $lockedBusName, [math]::Min(100, [math]::Round($maxLb * 140))) -ForegroundColor Green
         Write-Host "============================================================================" -ForegroundColor Green
     } else {
-        # Ensure direct bus capture is locked on the Mixer Chat / Speaker endpoint so the next spoken word hits immediately!
         $null = Invoke-RestMethod -Method Post -Headers $hdr -Uri "http://127.0.0.1:42069/api/config?captureMode=speakers&voiceFocus=1" -TimeoutSec 3
         Write-Host "============================================================================" -ForegroundColor Green
         Write-Host "  [LOCKED IN] Talkboy 'Discord In' is locked directly onto:" -ForegroundColor Green

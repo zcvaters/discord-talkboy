@@ -84,6 +84,12 @@ let sttQueue = Promise.resolve();
 process.on('exit', () => {
   try { if (sttWorker) sttWorker.kill(); } catch {}
 });
+process.on('uncaughtException', (err) => {
+  console.error('[AI-DAEMON] Uncaught exception (daemon kept alive):', err && (err.stack || err.message || err));
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[AI-DAEMON] Unhandled rejection (daemon kept alive):', reason);
+});
 
 async function ensureKokoro() {
   if (kokoroTts) return kokoroTts;
@@ -100,6 +106,7 @@ async function ensureKokoro() {
       });
       kokoroTts = instance;
       kokoroState = 'ready';
+      if (typeof global.gc === 'function') { try { global.gc(); } catch {} }
       console.log('[AI-DAEMON] Kokoro-82M local studio TTS READY (CPU ONNX)');
       return kokoroTts;
     } catch (e) {
@@ -116,17 +123,23 @@ async function ensureKokoro() {
 function startParakeetWorker() {
   return new Promise((resolve, reject) => {
     const child = fork(STT_WORKER_SCRIPT, [], {
-      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      execArgv: ['--expose-gc', '--max-old-space-size=256'],
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+      execArgv: ['--expose-gc', '--max-old-space-size=1024'],
     });
+    let stderrTail = '';
+    if (child.stderr) {
+      child.stderr.on('data', (chunk) => {
+        stderrTail = (stderrTail + chunk.toString('utf8')).slice(-900);
+      });
+    }
     let settled = false;
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
         try { child.kill(); } catch {}
-        reject(new Error('Parakeet worker startup timeout'));
+        reject(new Error('Parakeet worker startup timeout (60s)' + (stderrTail ? ': ' + stderrTail.trim() : '')));
       }
-    }, 15000);
+    }, 60000);
 
     child.on('message', (msg) => {
       if (!msg) return;
@@ -162,11 +175,12 @@ function startParakeetWorker() {
       }
     });
 
-    child.on('exit', () => {
+    child.on('exit', (code) => {
       if (!settled) {
         settled = true;
         clearTimeout(timer);
-        reject(new Error('Parakeet worker exited early'));
+        const detail = stderrTail ? ` (${stderrTail.trim()})` : (code != null ? ` (exit ${code})` : '');
+        reject(new Error('Parakeet worker exited early' + detail));
       }
       if (sttWorker === child) {
         sttWorker = null;
@@ -213,6 +227,7 @@ async function ensureStt() {
       });
       sttEngineName = 'whisper-small.en';
       sttState = 'ready';
+      if (typeof global.gc === 'function') { try { global.gc(); } catch {} }
       console.log(`[AI-DAEMON] ${WHISPER_FALLBACK_MODEL} fallback STT READY (CPU ONNX, 3 threads)`);
       return true;
     } catch (e) {
@@ -311,6 +326,7 @@ async function ensureMiniLm() {
       });
       miniLmPipe = inst;
       miniLmState = 'ready';
+      if (typeof global.gc === 'function') { try { global.gc(); } catch {} }
       console.log('[AI-DAEMON] HuggingFace Xenova/all-MiniLM-L6-v2 semantic matcher READY (CPU ONNX)');
       return miniLmPipe;
     } catch (e) {
@@ -656,12 +672,14 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`[AI-DAEMON] Talkboy Free Local AI Daemon running on http://127.0.0.1:${PORT}`);
-  // Always warm Parakeet STT immediately; only pre-warm Kokoro-82M (~300 MB) eagerly when PC has >3.2 GB free RAM!
-  setTimeout(() => {
-    ensureStt();
-    if (os.freemem() > 3.2 * 1024 * 1024 * 1024) {
-      ensureKokoro();
-      ensureMiniLm();
+  // Warm sequentially: STT first (local Parakeet TDT, 0 MB network), then MiniLM (~23 MB).
+  // Keep Kokoro-82M (~170 MB) lazy until first local-Kokoro TTS call so fresh PCs never spike V8 heap on boot!
+  setTimeout(async () => {
+    try { await ensureStt(); } catch {}
+    if (typeof global.gc === 'function') { try { global.gc(); } catch {} }
+    if (os.freemem() > 2.2 * 1024 * 1024 * 1024) {
+      try { await ensureMiniLm(); } catch {}
+      if (typeof global.gc === 'function') { try { global.gc(); } catch {} }
     }
-  }, 400);
+  }, 300);
 });

@@ -164,6 +164,8 @@ namespace DiscordTalkboy
         private volatile bool _processLoopbackEverHeardAudio = false;
         private int _monoXlrLeftStreak = 0;
         private int _monoXlrRightStreak = 0;
+        private int _watchdogAiTickCounter = 0;
+        private DateTime _lastAiDaemonSpawnUtc = DateTime.MinValue;
         private long _ignoreLoopbackUntilTicks = 0;
         public volatile string LastActionMsg = "Talkboy Studio ready — DISCORD-ONLY + Local AI active!";
 
@@ -204,7 +206,7 @@ namespace DiscordTalkboy
             RefreshAndStartAudio(false);
             _watchdogTimer = new System.Threading.Timer(WatchdogTick, null, 2500, 2500);
             _sttTimer = new System.Threading.Timer(SttFastTick, null, 600, 350);
-            ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(1800); BackfillAutoClipSpeakers(false); });
+            ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(900); EnsureLocalAiDaemonRunning(); Thread.Sleep(1200); BackfillAutoClipSpeakers(false); });
         }
 
         private static string ResolveNodeExecutable()
@@ -213,10 +215,63 @@ namespace DiscordTalkboy
             {
                 @"C:\Program Files\nodejs\node.exe",
                 @"C:\Program Files (x86)\nodejs\node.exe",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\nodejs\node.exe")
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\nodejs\node.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"nvm\nodejs\node.exe")
             };
             foreach (var c in candidates) if (File.Exists(c)) return c;
+            try
+            {
+                string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+                foreach (var dir in pathEnv.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string clean = dir.Trim().Trim('"');
+                    if (string.IsNullOrEmpty(clean)) continue;
+                    string p = Path.Combine(clean, "node.exe");
+                    if (File.Exists(p)) return p;
+                }
+            }
+            catch { }
             return "node";
+        }
+
+        // Auto-respawn guard for ai-daemon.mjs (port 42070): guarantees Whisper/Parakeet & Local AI never stay offline!
+        private void EnsureLocalAiDaemonRunning()
+        {
+            if (_tearingDown) return;
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:42070/status");
+                req.Timeout = 900;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                {
+                    if ((int)resp.StatusCode == 200) return;
+                }
+            }
+            catch { }
+
+            if ((DateTime.UtcNow - _lastAiDaemonSpawnUtc).TotalSeconds < 22.0) return;
+            string aiDir = Path.Combine(ProjectRoot, "scripts", "ai-voice");
+            string daemonScript = Path.Combine(aiDir, "ai-daemon.mjs");
+            if (!File.Exists(daemonScript) || !Directory.Exists(Path.Combine(aiDir, "node_modules"))) return;
+
+            string nodeBin = ResolveNodeExecutable();
+            if (nodeBin != "node" && !File.Exists(nodeBin)) return;
+
+            _lastAiDaemonSpawnUtc = DateTime.UtcNow;
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = nodeBin,
+                    Arguments = "--expose-gc --max-old-space-size=1536 \"" + daemonScript + "\"",
+                    WorkingDirectory = aiDir,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                Process.Start(psi);
+            }
+            catch { }
         }
 
         private void SetIgnoreLoopbackMs(int ms)
@@ -360,6 +415,13 @@ namespace DiscordTalkboy
             if (_tearingDown) return;
             try
             {
+                _watchdogAiTickCounter++;
+                if (_watchdogAiTickCounter >= 4) // every ~10 seconds, verify port 42070 Local AI daemon is alive!
+                {
+                    _watchdogAiTickCounter = 0;
+                    ThreadPool.QueueUserWorkItem(delegate { EnsureLocalAiDaemonRunning(); });
+                }
+
                 if (_micNeedsRecovery) { _micNeedsRecovery = false; RestartMicOnly(); }
                 if (string.Equals(CaptureMode, "discord", StringComparison.OrdinalIgnoreCase))
                 {
