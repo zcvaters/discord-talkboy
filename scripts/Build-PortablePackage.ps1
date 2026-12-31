@@ -49,8 +49,8 @@ if (Test-Path (Join-Path $distDir 'staging')) {
 }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
-# 4. Copy root launcher & build scripts
-foreach ($f in @('1-Click-First-Time-Setup.bat', 'Launch-Talkboy.bat', 'build.ps1', 'README.md', '.gitignore')) {
+# 4. Copy root launcher, repair & build scripts
+foreach ($f in @('1-Click-First-Time-Setup.bat', 'Launch-Talkboy.bat', 'Fix-Discord-In.bat', 'build.ps1', 'README.md', '.gitignore')) {
     $srcFile = Join-Path $root $f
     if (Test-Path $srcFile) { Copy-Item -LiteralPath $srcFile -Destination (Join-Path $stage $f) -Force }
 }

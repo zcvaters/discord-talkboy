@@ -62,12 +62,60 @@ if ($hasCable) {
     }
 
     if (Test-Path $vbExe) {
+        # Snapshot user's real Multimedia (Game/System), Communications (Mixer Chat), and Mic defaults BEFORE VB-Cable hijacks them!
+        $savedMultiId = ""; $savedCommId = ""; $savedMicId = ""
+        try {
+            $coreDll = Join-Path $root 'lib\NAudio.Core.dll'
+            $wasDll  = Join-Path $root 'lib\NAudio.Wasapi.dll'
+            if ((Test-Path $coreDll) -and (Test-Path $wasDll)) {
+                Add-Type -Path $coreDll -ErrorAction SilentlyContinue
+                Add-Type -Path $wasDll -ErrorAction SilentlyContinue
+                $enPre = New-Object NAudio.CoreAudioApi.MMDeviceEnumerator
+                try {
+                    $dm = try { $enPre.GetDefaultAudioEndpoint([NAudio.CoreAudioApi.DataFlow]::Render, [NAudio.CoreAudioApi.Role]::Multimedia) } catch { $null }
+                    $dc = try { $enPre.GetDefaultAudioEndpoint([NAudio.CoreAudioApi.DataFlow]::Render, [NAudio.CoreAudioApi.Role]::Communications) } catch { $null }
+                    $di = try { $enPre.GetDefaultAudioEndpoint([NAudio.CoreAudioApi.DataFlow]::Capture, [NAudio.CoreAudioApi.Role]::Communications) } catch { $null }
+                    if ($dm -and $dm.FriendlyName -notmatch 'CABLE') { $savedMultiId = $dm.ID }
+                    if ($dc -and $dc.FriendlyName -notmatch 'CABLE') { $savedCommId = $dc.ID }
+                    if ($di -and $di.FriendlyName -notmatch 'CABLE') { $savedMicId = $di.ID }
+                } finally { $enPre.Dispose() }
+            }
+        } catch {}
+
         Write-Host "  Launching VB-Cable installer (click 'Yes' on the Windows Admin prompt, then 'Install Driver' if shown)..." -ForegroundColor Yellow
         try {
             $vbWorkDir = Split-Path -Parent $vbExe
             $p = Start-Process -FilePath $vbExe -WorkingDirectory $vbWorkDir -ArgumentList '-i -h' -Verb RunAs -Wait -PassThru
             Start-Sleep -Seconds 3
-            Write-Host "  [OK] VB-Cable setup finished (code $($p.ExitCode)). Note: if Windows asks for a reboot later, audio routing works right after." -ForegroundColor Green
+
+            # Restore real Speakers + Mixer Chat Fader + Physical Mic defaults if VB-Cable installer hijacked them!
+            if ($savedMultiId -or $savedCommId -or $savedMicId) {
+                $polCode = @"
+using System;
+using System.Runtime.InteropServices;
+public static class SetupPolicyRestore {
+    [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")] private class PolicyConfigClient { }
+    [ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPolicyConfig {
+        int a(string s, IntPtr p); int b(string s, bool f, IntPtr p); int c(string s); int d(string s, IntPtr p, IntPtr m);
+        int e(string s, bool f, IntPtr p, IntPtr m); int g(string s, IntPtr p); int h(string s, IntPtr p); int i(string s, IntPtr m);
+        int j(string s, bool f, IntPtr k, IntPtr v); int k(string s, bool f, IntPtr k, IntPtr v);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, int role);
+        int l(string s, bool v);
+    }
+    public static void Restore(string id, int role) {
+        if (string.IsNullOrEmpty(id)) return;
+        try { ((IPolicyConfig)(new PolicyConfigClient())).SetDefaultEndpoint(id, role); } catch {}
+    }
+}
+"@
+                try { Add-Type -TypeDefinition $polCode -ErrorAction SilentlyContinue } catch {}
+                if ($savedMultiId) { [SetupPolicyRestore]::Restore($savedMultiId, 0); [SetupPolicyRestore]::Restore($savedMultiId, 1) }
+                if ($savedCommId)  { [SetupPolicyRestore]::Restore($savedCommId, 2) } elseif ($savedMultiId) { [SetupPolicyRestore]::Restore($savedMultiId, 2) }
+                if ($savedMicId)   { [SetupPolicyRestore]::Restore($savedMicId, 0); [SetupPolicyRestore]::Restore($savedMicId, 1); [SetupPolicyRestore]::Restore($savedMicId, 2) }
+                Write-Host "  [OK] Restored your real Mixer / Headset & Microphone as Windows Defaults!" -ForegroundColor Green
+            }
+            Write-Host "  [OK] VB-Cable setup finished (code $($p.ExitCode))." -ForegroundColor Green
         } catch {
             Write-Host "  [!] VB-Cable Admin prompt was skipped. You can run scripts\Install-VBCable.bat anytime." -ForegroundColor Yellow
         }

@@ -161,6 +161,9 @@ namespace DiscordTalkboy
 
         public volatile float LoopbackLevel = 0f;
         public volatile float MicLevel = 0f;
+        private volatile bool _processLoopbackEverHeardAudio = false;
+        private int _monoXlrLeftStreak = 0;
+        private int _monoXlrRightStreak = 0;
         private long _ignoreLoopbackUntilTicks = 0;
         public volatile string LastActionMsg = "Talkboy Studio ready — DISCORD-ONLY + Local AI active!";
 
@@ -365,6 +368,44 @@ namespace DiscordTalkboy
                         ? (_discordProcessCapture == null || !_discordProcessCapture.IsRunning || CapturedDiscordPid != rootPid)
                         : (_discordProcessCapture != null);
                     if (needRestart) RestartLoopbackOnly();
+
+                    // Self-Heal Guard A: if Process_Loopback is attached (e.g. USB Mixer / Voicemeeter / Admin Discord / Win10)
+                    // and has never delivered audio while Discord's Windows AudioSession meter IS actively playing (>1.2%),
+                    // automatically switch to direct endpoint capture on Discord's exact Mixer Chat / Speaker device!
+                    if (!needRestart && DiscordProcessIsolated && !_processLoopbackEverHeardAudio && LoopbackLevel < 0.0015f)
+                    {
+                        string activeDiscDevId;
+                        string activeDiscDevName;
+                        float rawSessionPeak;
+                        if (TryFindDiscordAudioSessionEndpoint(out activeDiscDevId, out activeDiscDevName, out rawSessionPeak) && rawSessionPeak > 0.012f)
+                        {
+                            if (!string.IsNullOrEmpty(activeDiscDevId)) SelectedLoopbackId = activeDiscDevId;
+                            CaptureMode = "speakers";
+                            VoiceFocus = true;
+                            RestartLoopbackOnly();
+                            SaveSettings();
+                            LastActionMsg = "Auto-healed Discord In -> capturing Mixer/Chat bus (" + activeDiscDevName + ")!";
+                        }
+                    }
+                }
+                else if (string.Equals(CaptureMode, "speakers", StringComparison.OrdinalIgnoreCase) && LoopbackLevel < 0.0015f)
+                {
+                    // Self-Heal Guard B (Multi-Bus Mixers like GoXLR / Fifine SC3 / Wave Link / Voicemeeter / Sonar):
+                    // If currently capturing System/Game bus (0% Discord) while Discord is actively playing on the Mixer's Chat bus,
+                    // automatically follow Discord onto its active Chat bus!
+                    string activeDiscDevId;
+                    string activeDiscDevName;
+                    float rawSessionPeak;
+                    if (TryFindDiscordAudioSessionEndpoint(out activeDiscDevId, out activeDiscDevName, out rawSessionPeak) &&
+                        !string.IsNullOrEmpty(activeDiscDevId) &&
+                        !string.Equals(activeDiscDevId, SelectedLoopbackId, StringComparison.OrdinalIgnoreCase) &&
+                        rawSessionPeak > 0.015f)
+                    {
+                        SelectedLoopbackId = activeDiscDevId;
+                        RestartLoopbackOnly();
+                        SaveSettings();
+                        LastActionMsg = "Mixer Auto-Lock -> switched Discord In to active bus (" + activeDiscDevName + ")!";
+                    }
                 }
 
                 // Stealth Background Gaslight Timer: fires subtle room/OS cues underneath open mic without cutting voice!
@@ -1990,6 +2031,123 @@ namespace DiscordTalkboy
             }
         }
 
+        private static bool IsDiscordFamilyProcessName(string procName)
+        {
+            if (string.IsNullOrEmpty(procName)) return false;
+            return procName.Equals("Discord", StringComparison.OrdinalIgnoreCase) ||
+                   procName.Equals("DiscordPTB", StringComparison.OrdinalIgnoreCase) ||
+                   procName.Equals("DiscordCanary", StringComparison.OrdinalIgnoreCase) ||
+                   procName.Equals("Vesktop", StringComparison.OrdinalIgnoreCase) ||
+                   procName.Equals("Equibop", StringComparison.OrdinalIgnoreCase) ||
+                   procName.Equals("Legcord", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // True for full-mix capture buses on hardware/software mixers (Broadcast Stream Mix, Wave Link Stream, Stereo Mix)
+        // which carry Discord+Game+Music together and MUST NOT be auto-selected as the user's Microphone (prevents echo!)
+        private static bool IsBroadcastMixCaptureDevice(string friendlyName)
+        {
+            if (string.IsNullOrEmpty(friendlyName)) return false;
+            return friendlyName.IndexOf("Broadcast Stream Mix", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Stream Mix", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Wave Link Stream", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Wave Link Monitor", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Monitor Mix", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Stereo Mix", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("What U Hear", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Loopback", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // True for dedicated Discord/Voice Chat playback buses on gaming & studio mixers (GoXLR, Fifine SC3, Wave Link, Voicemeeter, Sonar, Rodecaster, MixAmp, Razer, Bridge Cast)
+        private static bool IsMixerChatRenderDevice(string friendlyName)
+        {
+            if (string.IsNullOrEmpty(friendlyName)) return false;
+            if (friendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return friendlyName.StartsWith("Chat (", StringComparison.OrdinalIgnoreCase) ||
+                   friendlyName.IndexOf("Voice Chat", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Headset Earphone", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Sonar - Chat", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("AUX VAIO", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("VoiceMeeter Aux", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("MixAmp Pro Voice", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("GameDAC Chat", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Bridge Cast Chat", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (friendlyName.IndexOf("Rodecaster", StringComparison.OrdinalIgnoreCase) >= 0 && friendlyName.IndexOf("Chat", StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        // True for main headphone/system/game output buses on hardware & software mixers (preferred over HDMI monitor speakers!)
+        private static bool IsMixerMainRenderDevice(string friendlyName)
+        {
+            if (string.IsNullOrEmpty(friendlyName)) return false;
+            if (friendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (IsMixerChatRenderDevice(friendlyName)) return false;
+            return friendlyName.IndexOf("GoXLR", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("FIFINE", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Rodecaster", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("RODECaster", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Wave Link Monitor", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Elgato Wave", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Focusrite", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Scarlett", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Maono", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Bridge Cast", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Razer Audio Mixer", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("MixAmp", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Sonar - Gaming", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("VoiceMeeter Input", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Yamaha", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Steinberg", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("Behringer", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   friendlyName.IndexOf("USB Audio CODEC", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // Scans Windows WASAPI AudioSessionManager across active Render endpoints to find the EXACT speaker/chat channel
+        // where Discord is outputting voice (solves SteelSeries Sonar / Arctis / Astro / HyperX Game-vs-Chat split headsets!)
+        private static bool TryFindDiscordAudioSessionEndpoint(out string deviceIdOut, out string friendlyNameOut, out float maxPeakOut)
+        {
+            deviceIdOut = "";
+            friendlyNameOut = "";
+            maxPeakOut = 0f;
+            try
+            {
+                using (var enumerator = new MMDeviceEnumerator())
+                {
+                    foreach (var dev in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+                    {
+                        using (dev)
+                        {
+                            if (dev.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                            try
+                            {
+                                var sessions = dev.AudioSessionManager.Sessions;
+                                for (int i = 0; i < sessions.Count; i++)
+                                {
+                                    var s = sessions[i];
+                                    uint spid = s.GetProcessID;
+                                    if (spid == 0) continue;
+                                    string pName = "";
+                                    try { using (var p = Process.GetProcessById((int)spid)) pName = p.ProcessName; } catch { }
+                                    if (IsDiscordFamilyProcessName(pName))
+                                    {
+                                        float pk = 0f;
+                                        try { pk = s.AudioMeterInformation.MasterPeakValue; } catch { }
+                                        if (string.IsNullOrEmpty(deviceIdOut) || pk > maxPeakOut)
+                                        {
+                                            deviceIdOut = dev.ID;
+                                            friendlyNameOut = dev.FriendlyName;
+                                            maxPeakOut = pk;
+                                        }
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return !string.IsNullOrEmpty(deviceIdOut);
+        }
+
         public List<Dictionary<string, object>> GetDevices(DataFlow flow)
         {
             var list = new List<Dictionary<string, object>>();
@@ -2033,19 +2191,49 @@ namespace DiscordTalkboy
                         if (autoDetect || string.IsNullOrEmpty(SelectedMonitorOutId) || !renders.Any(d => d.ID == SelectedMonitorOutId))
                         {
                             try { defRender = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia); } catch { }
-                            MMDevice realSpk = renders.FirstOrDefault(d => d.FriendlyName.IndexOf("PRO X", StringComparison.OrdinalIgnoreCase) >= 0)
-                                ?? (defRender != null && defRender.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0 ? renders.FirstOrDefault(d => d.ID == defRender.ID) : null)
+                            MMDevice realSpk = (defRender != null && defRender.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0 ? renders.FirstOrDefault(d => d.ID == defRender.ID) : null)
+                                ?? renders.FirstOrDefault(d => IsMixerMainRenderDevice(d.FriendlyName))
+                                ?? renders.FirstOrDefault(d => d.FriendlyName.IndexOf("PRO X", StringComparison.OrdinalIgnoreCase) >= 0)
+                                ?? renders.FirstOrDefault(d => d.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0 && d.FriendlyName.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) < 0 && d.FriendlyName.IndexOf("AMD High Definition", StringComparison.OrdinalIgnoreCase) < 0)
                                 ?? renders.FirstOrDefault(d => d.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0);
                             SelectedMonitorOutId = realSpk != null ? realSpk.ID : (defRender != null ? defRender.ID : "");
                         }
                         if (autoDetect || string.IsNullOrEmpty(SelectedLoopbackId) || !renders.Any(d => d.ID == SelectedLoopbackId))
-                            SelectedLoopbackId = SelectedMonitorOutId;
+                        {
+                            // 1st priority: exact Render endpoint hosting Discord's active WASAPI audio session (e.g. Mixer Chat fader!)
+                            // 2nd priority: dedicated Mixer Chat Render bus (GoXLR Chat, Fifine Headset Earphone, Wave Link Voice Chat, Voicemeeter Aux, Sonar Chat)
+                            // 3rd priority: Windows Default Communications Render endpoint (non-CABLE)
+                            // 4th priority: Headphone Monitor endpoint
+                            string discSessId, discSessName;
+                            float discSessPeak;
+                            MMDevice commRender = null;
+                            MMDevice mixerChat = renders.FirstOrDefault(d => IsMixerChatRenderDevice(d.FriendlyName));
+                            try { commRender = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Communications); } catch { }
+                            try
+                            {
+                                if (TryFindDiscordAudioSessionEndpoint(out discSessId, out discSessName, out discSessPeak) && renders.Any(d => d.ID == discSessId))
+                                    SelectedLoopbackId = discSessId;
+                                else if (mixerChat != null)
+                                    SelectedLoopbackId = mixerChat.ID;
+                                else if (commRender != null && commRender.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0 && renders.Any(d => d.ID == commRender.ID))
+                                    SelectedLoopbackId = commRender.ID;
+                                else
+                                    SelectedLoopbackId = SelectedMonitorOutId;
+                            }
+                            finally
+                            {
+                                if (commRender != null) { try { commRender.Dispose(); } catch { } }
+                            }
+                        }
 
                         if (autoDetect || string.IsNullOrEmpty(SelectedMicId) || !captures.Any(d => d.ID == SelectedMicId))
                         {
                             try { defCap = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications); } catch { }
-                            MMDevice realMic = captures.FirstOrDefault(d => d.FriendlyName.IndexOf("PRO X", StringComparison.OrdinalIgnoreCase) >= 0)
-                                ?? (defCap != null && defCap.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0 ? captures.FirstOrDefault(d => d.ID == defCap.ID) : null)
+                            MMDevice realMic = (defCap != null && defCap.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0 && !IsBroadcastMixCaptureDevice(defCap.FriendlyName)
+                                    ? captures.FirstOrDefault(d => d.ID == defCap.ID) : null)
+                                ?? captures.FirstOrDefault(d => d.FriendlyName.IndexOf("Chat Mic", StringComparison.OrdinalIgnoreCase) >= 0 || d.FriendlyName.IndexOf("MicrophoneFX", StringComparison.OrdinalIgnoreCase) >= 0 || d.FriendlyName.IndexOf("Out B1", StringComparison.OrdinalIgnoreCase) >= 0)
+                                ?? captures.FirstOrDefault(d => d.FriendlyName.IndexOf("PRO X", StringComparison.OrdinalIgnoreCase) >= 0)
+                                ?? captures.FirstOrDefault(d => d.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0 && !IsBroadcastMixCaptureDevice(d.FriendlyName))
                                 ?? captures.FirstOrDefault(d => d.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0);
                             SelectedMicId = realMic != null ? realMic.ID : (defCap != null ? defCap.ID : "");
                         }
@@ -3415,11 +3603,15 @@ namespace DiscordTalkboy
             try
             {
                 MMDevice micDev = captures.FirstOrDefault(d => d.ID == SelectedMicId)
+                    ?? captures.FirstOrDefault(d => d.FriendlyName.IndexOf("Chat Mic", StringComparison.OrdinalIgnoreCase) >= 0 || d.FriendlyName.IndexOf("MicrophoneFX", StringComparison.OrdinalIgnoreCase) >= 0)
                     ?? captures.FirstOrDefault(d => d.FriendlyName.IndexOf("PRO X", StringComparison.OrdinalIgnoreCase) >= 0)
+                    ?? captures.FirstOrDefault(d => d.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0 && !IsBroadcastMixCaptureDevice(d.FriendlyName))
                     ?? captures.FirstOrDefault(d => d.FriendlyName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) < 0);
                 if (micDev != null)
                 {
                     SelectedMicId = micDev.ID;
+                    _monoXlrLeftStreak = 0;
+                    _monoXlrRightStreak = 0;
                     _micCapture = new WasapiCapture(micDev, true, 20);
                     _micCapture.DataAvailable += OnMicData;
                     _micCapture.RecordingStopped += delegate(object s, StoppedEventArgs args) { if (!_tearingDown) _micNeedsRecovery = true; };
@@ -3504,7 +3696,14 @@ namespace DiscordTalkboy
         {
             if (countFloats <= 0) return;
             float peak = 0f;
-            for (int i = 0; i < countFloats; i += 8) { float a = Math.Abs(stereo48k[i]); if (a > peak) peak = a; }
+            for (int i = 0; i + 1 < countFloats; i += 8)
+            {
+                float aL = Math.Abs(stereo48k[i]);
+                float aR = Math.Abs(stereo48k[i + 1]);
+                float a = aL > aR ? aL : aR;
+                if (a > peak) peak = a;
+            }
+            if (peak > 0.005f) _processLoopbackEverHeardAudio = true;
             LoopbackLevel = peak;
             if ((IsPlaying() && !IsPreviewing) || IsIgnoringLoopback()) { _loopbackRing.WriteSilenceFrames(countFloats / 2); return; }
             _loopbackRing.Write(stereo48k, countFloats);
@@ -3519,7 +3718,13 @@ namespace DiscordTalkboy
             float[] stereo = TalkboyDsp.ConvertToStereo48k(e.Buffer, e.BytesRecorded, cap.WaveFormat);
             if (stereo.Length == 0) return;
             float peak = 0f;
-            for (int i = 0; i < stereo.Length; i += 8) { float a = Math.Abs(stereo[i]); if (a > peak) peak = a; }
+            for (int i = 0; i + 1 < stereo.Length; i += 8)
+            {
+                float aL = Math.Abs(stereo[i]);
+                float aR = Math.Abs(stereo[i + 1]);
+                float a = aL > aR ? aL : aR;
+                if (a > peak) peak = a;
+            }
             LoopbackLevel = peak;
             if (IsPlaying() || IsIgnoringLoopback()) { _loopbackRing.WriteSilenceFrames(stereo.Length / 2); return; }
             _loopbackRing.Write(stereo, stereo.Length);
@@ -3531,8 +3736,33 @@ namespace DiscordTalkboy
             if (e.BytesRecorded <= 0 || cap == null) return;
             float[] stereo = TalkboyDsp.ConvertToStereo48k(e.Buffer, e.BytesRecorded, cap.WaveFormat);
             if (stereo.Length == 0) return;
-            float peak = 0f;
-            for (int i = 0; i < stereo.Length; i += 8) { float a = Math.Abs(stereo[i]); if (a > peak) peak = a; }
+            float peakL = 0f, peakR = 0f;
+            for (int i = 0; i + 1 < stereo.Length; i += 8)
+            {
+                float aL = Math.Abs(stereo[i]);
+                float aR = Math.Abs(stereo[i + 1]);
+                if (aL > peakL) peakL = aL;
+                if (aR > peakR) peakR = aR;
+            }
+
+            // Auto-center single-jack XLR microphones on 2-channel USB mixers/interfaces (Focusrite Input 1 or Input 2,
+            // Behringer, Yamaha AG, MOTU, PreSonus) where one side carries voice and the unused jack is dead 0.0!
+            if (peakL > 0.018f && peakR < 0.00025f) { _monoXlrLeftStreak = Math.Min(50, _monoXlrLeftStreak + 1); _monoXlrRightStreak = 0; }
+            else if (peakR > 0.018f && peakL < 0.00025f) { _monoXlrRightStreak = Math.Min(50, _monoXlrRightStreak + 1); _monoXlrLeftStreak = 0; }
+            else if (peakL > 0.004f && peakR > 0.004f) { _monoXlrLeftStreak = 0; _monoXlrRightStreak = 0; }
+
+            if (_monoXlrLeftStreak >= 8)
+            {
+                for (int i = 0; i + 1 < stereo.Length; i += 2) stereo[i + 1] = stereo[i];
+                peakR = peakL;
+            }
+            else if (_monoXlrRightStreak >= 8)
+            {
+                for (int i = 0; i + 1 < stereo.Length; i += 2) stereo[i] = stereo[i + 1];
+                peakL = peakR;
+            }
+
+            float peak = peakL > peakR ? peakL : peakR;
             MicLevel = Math.Min(1f, peak * MicGain);
 
             _micProvider.Enabled = MicPassthrough && !_isRecordingSelf;

@@ -436,60 +436,47 @@ namespace DiscordTalkboy
                 }
             }
 
-            if (isFloat32)
+            if (isFloat32 || isPcm16 || isPcm24 || isPcm32)
             {
-                frames = (bytesRecorded / 4) / ch;
+                int bytesPerSample = isPcm16 ? 2 : (isPcm24 ? 3 : 4);
+                frames = (bytesRecorded / bytesPerSample) / Math.Max(1, ch);
                 stereoSrc = new float[frames * 2];
                 for (int f = 0; f < frames; f++)
                 {
-                    int b = f * ch;
-                    float l = BitConverter.ToSingle(rawBytes, b * 4);
-                    float r = (ch >= 2) ? BitConverter.ToSingle(rawBytes, (b + 1) * 4) : l;
-                    if (ch >= 6)
+                    int baseSample = f * ch;
+                    float l = ReadNormalizedSample(rawBytes, baseSample, bytesPerSample, isFloat32, isPcm16, isPcm24);
+                    float r = (ch >= 2) ? ReadNormalizedSample(rawBytes, baseSample + 1, bytesPerSample, isFloat32, isPcm16, isPcm24) : l;
+
+                    // Multi-channel USB mixers & audio interfaces (3, 4, 6, 8+ ch: GoXLR, Rodecaster, Focusrite 4i4,
+                    // Behringer UMC404, Yamaha AG06, Voicemeeter 8ch): fold auxiliary buses/inputs into L/R cleanly!
+                    if (ch == 3)
                     {
-                        float c = BitConverter.ToSingle(rawBytes, (b + 2) * 4) * 0.707f;
+                        float c = ReadNormalizedSample(rawBytes, baseSample + 2, bytesPerSample, isFloat32, isPcm16, isPcm24) * 0.707f;
                         l += c; r += c;
-                        l += BitConverter.ToSingle(rawBytes, (b + 4) * 4) * 0.5f; r += BitConverter.ToSingle(rawBytes, (b + 5) * 4) * 0.5f;
-                        if (ch >= 8) { l += BitConverter.ToSingle(rawBytes, (b + 6) * 4) * 0.5f; r += BitConverter.ToSingle(rawBytes, (b + 7) * 4) * 0.5f; }
                     }
+                    else if (ch == 4 || ch == 5)
+                    {
+                        l += ReadNormalizedSample(rawBytes, baseSample + 2, bytesPerSample, isFloat32, isPcm16, isPcm24) * 0.85f;
+                        r += ReadNormalizedSample(rawBytes, baseSample + 3, bytesPerSample, isFloat32, isPcm16, isPcm24) * 0.85f;
+                        if (ch == 5)
+                        {
+                            float c5 = ReadNormalizedSample(rawBytes, baseSample + 4, bytesPerSample, isFloat32, isPcm16, isPcm24) * 0.6f;
+                            l += c5; r += c5;
+                        }
+                    }
+                    else if (ch >= 6)
+                    {
+                        float c = ReadNormalizedSample(rawBytes, baseSample + 2, bytesPerSample, isFloat32, isPcm16, isPcm24) * 0.707f;
+                        l += c; r += c;
+                        for (int k = 4; k < ch; k++)
+                        {
+                            float extra = ReadNormalizedSample(rawBytes, baseSample + k, bytesPerSample, isFloat32, isPcm16, isPcm24) * 0.6f;
+                            if ((k & 1) == 0) l += extra; else r += extra;
+                        }
+                    }
+
                     stereoSrc[f * 2] = Math.Max(-1f, Math.Min(1f, l));
                     stereoSrc[f * 2 + 1] = Math.Max(-1f, Math.Min(1f, r));
-                }
-            }
-            else if (isPcm16)
-            {
-                frames = (bytesRecorded / 2) / ch; stereoSrc = new float[frames * 2];
-                for (int f = 0; f < frames; f++)
-                {
-                    float l = BitConverter.ToInt16(rawBytes, (f * ch) * 2) / 32768f;
-                    float r = (ch >= 2) ? BitConverter.ToInt16(rawBytes, (f * ch + 1) * 2) / 32768f : l;
-                    stereoSrc[f * 2] = l; stereoSrc[f * 2 + 1] = r;
-                }
-            }
-            else if (isPcm24)
-            {
-                frames = bytesRecorded / (3 * ch); stereoSrc = new float[frames * 2];
-                for (int f = 0; f < frames; f++)
-                {
-                    int idxL = (f * ch) * 3;
-                    float l = (rawBytes[idxL] | (rawBytes[idxL + 1] << 8) | ((sbyte)rawBytes[idxL + 2] << 16)) / 8388608f;
-                    float r = l;
-                    if (ch >= 2)
-                    {
-                        int idxR = (f * ch + 1) * 3;
-                        r = (rawBytes[idxR] | (rawBytes[idxR + 1] << 8) | ((sbyte)rawBytes[idxR + 2] << 16)) / 8388608f;
-                    }
-                    stereoSrc[f * 2] = l; stereoSrc[f * 2 + 1] = r;
-                }
-            }
-            else if (isPcm32)
-            {
-                frames = (bytesRecorded / 4) / ch; stereoSrc = new float[frames * 2];
-                for (int f = 0; f < frames; f++)
-                {
-                    float l = BitConverter.ToInt32(rawBytes, (f * ch) * 4) / 2147483648f;
-                    float r = (ch >= 2) ? BitConverter.ToInt32(rawBytes, (f * ch + 1) * 4) / 2147483648f : l;
-                    stereoSrc[f * 2] = l; stereoSrc[f * 2 + 1] = r;
                 }
             }
             else return new float[0];
@@ -507,6 +494,20 @@ namespace DiscordTalkboy
                 dst[i * 2 + 1] = stereoSrc[idx0 * 2 + 1] * (1f - frac) + stereoSrc[idx1 * 2 + 1] * frac;
             }
             return dst;
+        }
+
+        private static float ReadNormalizedSample(byte[] rawBytes, int sampleIndex, int bytesPerSample, bool isFloat32, bool isPcm16, bool isPcm24)
+        {
+            int byteOffset = sampleIndex * bytesPerSample;
+            if (byteOffset < 0 || byteOffset + bytesPerSample > rawBytes.Length) return 0f;
+            if (isFloat32)
+            {
+                float v = BitConverter.ToSingle(rawBytes, byteOffset);
+                return (float.IsNaN(v) || float.IsInfinity(v)) ? 0f : v;
+            }
+            if (isPcm16) return BitConverter.ToInt16(rawBytes, byteOffset) / 32768f;
+            if (isPcm24) return (rawBytes[byteOffset] | (rawBytes[byteOffset + 1] << 8) | ((sbyte)rawBytes[byteOffset + 2] << 16)) / 8388608f;
+            return BitConverter.ToInt32(rawBytes, byteOffset) / 2147483648f;
         }
 
         public static float[] AutoTrimSilence(float[] stereo48k, float threshold)

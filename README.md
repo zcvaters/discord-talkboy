@@ -28,7 +28,10 @@ A **100% free, 0% GPU / 0% FPS-hit** Windows 11 audio studio, real-time voice ch
 
 ```text
 discord-talkboy/
+├── 1-Click-First-Time-Setup.bat         # Unblocks ZIP, installs VB-Cable + Node + AI models & Desktop shortcut
 ├── Launch-Talkboy.bat                   # Starts engine + local AI daemon (hidden) + Studio UI window
+├── Fix-Discord-In.bat                   # 1-click "Discord In: 0%" auto-diagnostic & WASAPI audio route fixer
+├── Package-For-Friend.bat               # Builds portable Discord-Talkboy-Studio-Windows-x64.zip locally
 ├── build.ps1                            # Compiles src/engine/*.cs -> bin/TalkboyEngine.exe (zero SDK needed)
 ├── README.md
 ├── .gitignore
@@ -73,6 +76,7 @@ discord-talkboy/
 4. **Discord / CS2 Audio Routing:**
    - **For Discord:** Set **Discord -> Voice & Video -> Input Device** to **`CABLE Output (VB-Audio Virtual Cable)`** (`Echo Cancellation = OFF`, `Noise Suppression = None`).
    - **For CS2 Only (keeping Discord clean):** Keep Discord on your physical headset mic, set **CS2 -> Settings -> Audio -> Audio Input Device** to **`CABLE Output (VB-Audio Virtual Cable)`**, and run `exec autoexec` once in CS2 console (`~`) to activate live Discord -> CS2 `[ALL]` chat quote leaks (`=` / `F8` / `Ctrl+Alt+T`).
+5. **Troubleshooting `Discord In: 0%`:** Double-click **`Fix-Discord-In.bat`** (can be run from *any* folder, including `Downloads`). It automatically restores Windows Default Speakers if VB-Cable hijacked playback, inspects live Windows WASAPI sessions to find your exact `Chat` / headset endpoint hosting Discord, handles Admin-elevated Discord / Windows 10 / dual-endpoint headsets, and runs a live 8-second signal meter.
 
 ## Global In-Game Hotkeys
 

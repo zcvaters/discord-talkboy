@@ -316,7 +316,10 @@ namespace DiscordTalkboy
                         string name = pe.szExeFile ?? "";
                         if (name.Equals("Discord.exe", StringComparison.OrdinalIgnoreCase) ||
                             name.Equals("DiscordPTB.exe", StringComparison.OrdinalIgnoreCase) ||
-                            name.Equals("DiscordCanary.exe", StringComparison.OrdinalIgnoreCase))
+                            name.Equals("DiscordCanary.exe", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("Vesktop.exe", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("Equibop.exe", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("Legcord.exe", StringComparison.OrdinalIgnoreCase))
                             discordParents[pe.th32ProcessID] = pe.th32ParentProcessID;
                     } while (Process32Next(snap, ref pe));
                 }
