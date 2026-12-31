@@ -26,8 +26,11 @@ let inferCount = 0;
 
 function maybeRunGc() {
   inferCount++;
-  if (typeof global.gc === 'function' && inferCount % 18 === 0) {
-    try { global.gc(); } catch {}
+  if (typeof global.gc === 'function' && inferCount % 120 === 0) {
+    // Defer GC to next tick AFTER native N-API OfflineStream handles have exited lexical scope!
+    setImmediate(() => {
+      try { global.gc(); } catch {}
+    });
   }
 }
 
@@ -98,12 +101,19 @@ function decodeAlignedFloat32(base64Str) {
   const raw = Buffer.from(base64Str, 'base64');
   const numFloats = Math.floor(raw.byteLength / 4);
   const byteLen = numFloats * 4;
+  let arr;
   if (raw.byteOffset % 4 === 0) {
-    return new Float32Array(raw.buffer, raw.byteOffset, numFloats);
+    arr = new Float32Array(raw.buffer, raw.byteOffset, numFloats);
+  } else {
+    const copy = new Uint8Array(byteLen);
+    copy.set(raw.subarray(0, byteLen));
+    arr = new Float32Array(copy.buffer);
   }
-  const copy = new Uint8Array(byteLen);
-  copy.set(raw.subarray(0, byteLen));
-  return new Float32Array(copy.buffer);
+  for (let i = 0; i < arr.length; i++) {
+    const v = arr[i];
+    if (v !== v || v === Infinity || v === -Infinity) arr[i] = 0;
+  }
+  return arr;
 }
 
 // Assemble SentencePiece subword tokens + Parakeet TDT timestamps/durations into clean word spans
@@ -194,20 +204,22 @@ function analyzeSpeakerAndEvents(samples16k, skipSpeaker = false) {
     } catch {}
   }
 
-  // 2. Active voiced-frame RMS gating -> WeSpeaker CAM++ LM 512-D voiceprint (~22ms, zero GTCRN memory bloat!)
+  // 2. Active voiced-frame RMS gating -> WeSpeaker CAM++ LM 512-D voiceprint (zero boxed JS arrays, zero GC churn!)
   if (!skipSpeaker && speakerExtractor && samples16k.length >= 6400) {
     try {
       const maxLen = Math.min(samples16k.length, 16000 * 5);
       const slice = samples16k.length > maxLen ? samples16k.subarray(0, maxLen) : samples16k;
-      const voiced = [];
+      const voicedBuf = new Float32Array(slice.length);
+      let vWrite = 0;
       for (let i = 0; i + 400 <= slice.length; i += 400) {
         let sq = 0;
         for (let k = 0; k < 400; k++) sq += slice[i + k] * slice[i + k];
         if (Math.sqrt(sq / 400) > 0.015) {
-          for (let k = 0; k < 400; k++) voiced.push(slice[i + k]);
+          voicedBuf.set(slice.subarray(i, i + 400), vWrite);
+          vWrite += 400;
         }
       }
-      const vSamples = voiced.length >= 4800 ? new Float32Array(voiced) : slice;
+      const vSamples = vWrite >= 4800 ? voicedBuf.subarray(0, vWrite) : slice;
       const ss = speakerExtractor.createStream();
       ss.acceptWaveform({ sampleRate: 16000, samples: vSamples });
       ss.inputFinished();

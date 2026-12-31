@@ -65,6 +65,8 @@ let sttReqSeq = 1;
 let sttQueuedCount = 0;
 let lastWorkerRssMb = 0;
 let recyclingWorker = false;
+let parakeetCrashCount = 0;
+let parakeetDisabled = false;
 const sttPending = new Map();
 
 // Warm HuggingFace Xenova/all-MiniLM-L6-v2 (q8 CPU ONNX, ~3ms/quote) semantic clapback & hypocrisy matcher
@@ -185,8 +187,17 @@ function startParakeetWorker() {
       if (sttWorker === child) {
         sttWorker = null;
         sttWorkerReady = false;
-        sttState = 'idle';
         sttPromise = null;
+        if (!recyclingWorker) {
+          parakeetCrashCount++;
+          console.error(`[AI-DAEMON] Parakeet worker exited unexpectedly (count=${parakeetCrashCount}, code=${code})`);
+          if (parakeetCrashCount >= 3) {
+            parakeetDisabled = true;
+          }
+          // Immediately warm replacement engine in background so STT never flaps idle/offline!
+          sttState = 'loading';
+          setTimeout(() => { ensureStt().catch(() => {}); }, 250);
+        }
       }
       for (const [id, entry] of sttPending.entries()) {
         clearTimeout(entry.timer);
@@ -205,7 +216,7 @@ async function ensureStt() {
   sttErr = '';
   sttPromise = (async () => {
     // 1. Primary: Isolated native C++ NVIDIA Parakeet TDT 0.6B v2 (int8) worker (~110-450ms, #1 English WER!)
-    if (fs.existsSync(PARAKEET_ENC) && fs.existsSync(STT_WORKER_SCRIPT)) {
+    if (!parakeetDisabled && fs.existsSync(PARAKEET_ENC) && fs.existsSync(STT_WORKER_SCRIPT)) {
       try {
         await startParakeetWorker();
         sttEngineName = 'parakeet-tdt-0.6b-v2';

@@ -167,6 +167,7 @@ namespace DiscordTalkboy
         private int _monoXlrRightStreak = 0;
         private int _watchdogAiTickCounter = 0;
         private DateTime _lastAiDaemonSpawnUtc = DateTime.MinValue;
+        private volatile string _lastGoodAiStatusJson = "";
         private long _ignoreLoopbackUntilTicks = 0;
         public volatile string LastActionMsg = "Talkboy Studio ready — DISCORD-ONLY + Local AI active!";
 
@@ -236,20 +237,28 @@ namespace DiscordTalkboy
             return "node";
         }
 
+        // Fast <1ms kernel TCP listener probe: stays TRUE even while ai-daemon.mjs's single JS thread is busy running ONNX!
+        private static bool IsLocalTcpPortOpen(int port)
+        {
+            try
+            {
+                using (var tcp = new System.Net.Sockets.TcpClient())
+                {
+                    IAsyncResult ar = tcp.BeginConnect("127.0.0.1", port, null, null);
+                    bool connected = ar.AsyncWaitHandle.WaitOne(250);
+                    if (!connected) return false;
+                    tcp.EndConnect(ar);
+                    return true;
+                }
+            }
+            catch { return false; }
+        }
+
         // Auto-respawn guard for ai-daemon.mjs (port 42070): guarantees Whisper/Parakeet & Local AI never stay offline!
         private void EnsureLocalAiDaemonRunning()
         {
             if (_tearingDown) return;
-            try
-            {
-                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:42070/status");
-                req.Timeout = 900;
-                using (var resp = (HttpWebResponse)req.GetResponse())
-                {
-                    if ((int)resp.StatusCode == 200) return;
-                }
-            }
-            catch { }
+            if (IsLocalTcpPortOpen(42070)) return;
 
             if ((DateTime.UtcNow - _lastAiDaemonSpawnUtc).TotalSeconds < 22.0) return;
             string aiDir = Path.Combine(ProjectRoot, "scripts", "ai-voice");
@@ -2643,12 +2652,26 @@ namespace DiscordTalkboy
             try
             {
                 var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:42070/status");
-                req.Timeout = 1500;
+                req.Timeout = 3800;
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                    return sr.ReadToEnd();
+                {
+                    string json = sr.ReadToEnd();
+                    if (!string.IsNullOrEmpty(json) && json.IndexOf("\"ok\":true", StringComparison.OrdinalIgnoreCase) >= 0)
+                        _lastGoodAiStatusJson = json;
+                    return json;
+                }
             }
-            catch { return "{\"ok\":false,\"kokoro\":\"offline\",\"whisper\":\"offline\"}"; }
+            catch
+            {
+                // If ai-daemon.mjs's TCP port 42070 IS open, it's simply mid-inference crunching a voice clip on ONNX —
+                // return cached status instead of falsely flickering "offline" every time someone speaks!
+                string cached = _lastGoodAiStatusJson;
+                if (!string.IsNullOrEmpty(cached) && IsLocalTcpPortOpen(42070))
+                    return cached;
+                _lastGoodAiStatusJson = "";
+                return "{\"ok\":false,\"kokoro\":\"offline\",\"whisper\":\"offline\"}";
+            }
         }
 
         // Neural WeSpeaker CAM++ 512-D Speaker Embedding + CED-Tiny 527-Class Audio Event Tagging
