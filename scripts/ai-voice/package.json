@@ -1,0 +1,1 @@
+{"name":"talkboy-ai-voice","version":"1.0.0","private":true,"dependencies":{"@huggingface/transformers":"^4.4.0","kokoro-js":"^1.2.1","msedge-tts":"^2.1.1","sherpa-onnx-node":"^2.0.4"}}

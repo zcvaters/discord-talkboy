@@ -1,0 +1,60 @@
+name: Build & Release Discord Talkboy Studio
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional tag to publish a GitHub Release (e.g. v1.0.0 — leave blank for artifact-only build)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    name: Build Windows x64 Portable Studio
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile C# Engine & Build Sanitized Portable ZIP
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-PortablePackage.ps1 -ForceCompile
+
+      - name: Upload Portable ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Discord-Talkboy-Studio-Windows-x64
+          path: |
+            dist/Discord-Talkboy-Studio-Windows-x64.zip
+            dist/Discord-Talkboy-Studio-Windows-x64.zip.sha256
+          retention-days: 30
+
+      - name: Publish GitHub Release (on v* tag or manual release_tag)
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != '')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag != '' && github.event.inputs.release_tag || github.ref_name }}
+          name: Discord Talkboy Studio ${{ github.event.inputs.release_tag != '' && github.event.inputs.release_tag || github.ref_name }}
+          generate_release_notes: true
+          body: |
+            ## Discord Talkboy Studio — Portable Windows 10/11 Release (`$0` / `0%` GPU)
+
+            ### 1-Click Friend Install
+            1. Download **`Discord-Talkboy-Studio-Windows-x64.zip`** below and **Extract All** to any folder.
+            2. Double-click **`1-Click-First-Time-Setup.bat`** (automatically installs VB-Audio Virtual Cable, Node.js 20+ LTS if needed, and the 6 local CPU ONNX AI models, plus creates a Desktop shortcut).
+            3. Double-click **`Launch-Talkboy.bat`** (or the Desktop shortcut)!
+               - **For Discord:** Set Discord Input Device to `CABLE Output (VB-Audio Virtual Cable)`.
+               - **For CS2 Only (keeping Discord clean):** Set CS2 Audio Input Device to `CABLE Output (VB-Audio Virtual Cable)` and run `exec autoexec` once in CS2 console (`~`) to activate live Discord -> CS2 `[ALL]` chat quote leaks (`=` / `F8` / `Ctrl+Alt+T`).
+          files: |
+            dist/Discord-Talkboy-Studio-Windows-x64.zip
+            dist/Discord-Talkboy-Studio-Windows-x64.zip.sha256

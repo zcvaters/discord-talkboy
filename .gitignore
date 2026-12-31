@@ -1,0 +1,27 @@
+# Build outputs, packaged ZIPs & runtime binaries
+bin/
+dist/
+*.exe
+*.pdb
+*.log
+
+# Local user settings, squad speaker voiceprints & reactive trigger rules (NEVER commit)
+config/settings.json
+config/triggers.json
+config/speakers.json
+
+# Node AI helper dependencies & cached local ONNX model weights
+scripts/ai-voice/node_modules/
+scripts/ai-voice/models/
+
+# Third-party VB-Cable driver archive (auto-fetched in GitHub Actions & FirstTimeSetup.ps1)
+drivers/
+
+# Personal session audio & recorded squad voice clips (NEVER commit personal voices!)
+assets/sounds/autoclips/
+assets/sounds/*.wav
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.tmp

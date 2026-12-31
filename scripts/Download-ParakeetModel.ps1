@@ -1,0 +1,68 @@
+﻿<#
+.SYNOPSIS
+    Downloads the free local CPU ONNX models for Discord Talkboy Studio:
+      1. NVIDIA Parakeet TDT 0.6B v2 (int8) — ~90ms real-time STT + word timestamps
+      2. WeSpeaker CAM++ VoxCeleb LM — ~15ms neural speaker fingerprinting & homie clustering
+      3. CED-Tiny AudioSet (int8) — ~14ms neural laugh / scream / sigh / cough event tagging
+#>
+$ErrorActionPreference = 'Stop'
+$root      = Split-Path -Parent $PSScriptRoot
+$modelsDir = Join-Path $root 'scripts\ai-voice\models'
+New-Item -ItemType Directory -Path $modelsDir -Force | Out-Null
+
+# 1. NVIDIA Parakeet TDT 0.6B v2 (int8)
+$parakeetDir = Join-Path $modelsDir 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8'
+if (-not (Test-Path (Join-Path $parakeetDir 'encoder.int8.onnx'))) {
+    $tarPath = Join-Path $modelsDir 'parakeet-tdt-0.6b-v2-int8.tar.bz2'
+    $url     = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2'
+    Write-Host "Downloading NVIDIA Parakeet TDT 0.6B v2 (int8, ~460 MB)..." -ForegroundColor Cyan
+    & curl.exe -fL --retry 3 -o $tarPath $url
+    if ($LASTEXITCODE -ne 0) { throw "Parakeet download failed ($LASTEXITCODE)" }
+    & tar.exe -xjf $tarPath -C $modelsDir
+    if ($LASTEXITCODE -ne 0) { throw "Parakeet extraction failed ($LASTEXITCODE)" }
+    Remove-Item $tarPath -Force -ErrorAction SilentlyContinue
+} else {
+    Write-Host "Parakeet TDT 0.6B v2 (int8) already installed." -ForegroundColor Green
+}
+
+# 2. WeSpeaker English VoxCeleb CAM++ Large-Margin Speaker Embedding ONNX (~28 MB)
+$spkModel = Join-Path $modelsDir 'wespeaker_en_voxceleb_CAM++_LM.onnx'
+if (-not (Test-Path $spkModel)) {
+    $spkUrl = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM%2B%2B_LM.onnx'
+    Write-Host "Downloading WeSpeaker CAM++ LM Speaker Embedding ONNX (~28 MB)..." -ForegroundColor Cyan
+    & curl.exe -fL --retry 3 -o $spkModel $spkUrl
+    if ($LASTEXITCODE -ne 0) { throw "WeSpeaker download failed ($LASTEXITCODE)" }
+} else {
+    Write-Host "WeSpeaker CAM++ LM Speaker Embedding already installed." -ForegroundColor Green
+}
+
+# 3. CED-Tiny AudioSet 527-Class Neural Audio Event Tagger (~27 MB)
+$cedDir = Join-Path $modelsDir 'sherpa-onnx-ced-tiny-audio-tagging-2024-04-19'
+if (-not (Test-Path (Join-Path $cedDir 'model.int8.onnx'))) {
+    $cedTar = Join-Path $modelsDir 'ced-tiny-audio-tagging.tar.bz2'
+    $cedUrl = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/audio-tagging-models/sherpa-onnx-ced-tiny-audio-tagging-2024-04-19.tar.bz2'
+    Write-Host "Downloading CED-Tiny Neural Audio Event Tagger (~27 MB)..." -ForegroundColor Cyan
+    & curl.exe -fL --retry 3 -o $cedTar $cedUrl
+    if ($LASTEXITCODE -ne 0) { throw "CED-Tiny download failed ($LASTEXITCODE)" }
+    & tar.exe -xjf $cedTar -C $modelsDir
+    if ($LASTEXITCODE -ne 0) { throw "CED-Tiny extraction failed ($LASTEXITCODE)" }
+    Remove-Item $cedTar -Force -ErrorAction SilentlyContinue
+} else {
+    Write-Host "CED-Tiny Neural Audio Tagger already installed." -ForegroundColor Green
+}
+
+# 4. GTCRN 16kHz Neural Denoiser (0.51 MB) & DPDFNet2 48kHz Studio Vocal Isolator (10.1 MB)
+$gtcrnModel = Join-Path $modelsDir 'gtcrn_simple.onnx'
+if (-not (Test-Path $gtcrnModel)) {
+    Write-Host "Downloading GTCRN Neural Speech Denoiser (~0.5 MB)..." -ForegroundColor Cyan
+    & curl.exe -fL --retry 3 -o $gtcrnModel 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx'
+    if ($LASTEXITCODE -ne 0) { throw "GTCRN download failed ($LASTEXITCODE)" }
+}
+$dpdf48Model = Join-Path $modelsDir 'dpdfnet2_48khz_hr.onnx'
+if (-not (Test-Path $dpdf48Model)) {
+    Write-Host "Downloading DPDFNet2 48kHz HR Neural Studio Vocal Isolator (~10 MB)..." -ForegroundColor Cyan
+    & curl.exe -fL --retry 3 -o $dpdf48Model 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/dpdfnet2_48khz_hr.onnx'
+    if ($LASTEXITCODE -ne 0) { throw "DPDFNet2 download failed ($LASTEXITCODE)" }
+}
+
+Write-Host "All local ONNX audio models ready in $modelsDir" -ForegroundColor Green
