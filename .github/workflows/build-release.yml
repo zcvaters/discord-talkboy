@@ -28,6 +28,11 @@ jobs:
       - name: Compile C# Engine & Build Sanitized Portable ZIP
         shell: powershell
         run: |
+          $rawTag = "${{ github.event.inputs.release_tag != '' && github.event.inputs.release_tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name || '') }}"
+          if ($rawTag) {
+            $ver = $rawTag.Trim().TrimStart('v', 'V')
+            if ($ver) { Set-Content -LiteralPath .\VERSION -Value $ver -Encoding UTF8 }
+          }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-PortablePackage.ps1 -ForceCompile
 
       - name: Upload Portable ZIP Artifact

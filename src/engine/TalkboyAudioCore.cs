@@ -31,6 +31,7 @@ namespace DiscordTalkboy
         public readonly ReactiveRuleStore Triggers;
         public readonly SquadSpeakerRegistry Speakers;
         public readonly Cs2ChatBridge Cs2Chat;
+        public readonly TalkboyAutoUpdater Updater;
         private readonly object _backfillLock = new object();
         private readonly List<string> _recentClapbackFiles = new List<string>();
         private readonly object _clapbackLock = new object();
@@ -198,6 +199,7 @@ namespace DiscordTalkboy
             Triggers = new ReactiveRuleStore(TriggersPath);
             Speakers = new SquadSpeakerRegistry(SpeakersPath);
             Cs2Chat = new Cs2ChatBridge();
+            Updater = new TalkboyAutoUpdater(ProjectRoot, delegate { try { Dispose(); } catch { } });
             LoadAutoClipsIndex();
             PreStageLatestClipForCs2Chat();
             _micProvider.Sidetone = _sidetone;
@@ -4230,6 +4232,17 @@ namespace DiscordTalkboy
             GameLoreProfile activeGame = LiveGameLoreEngine.GetActiveGame(GameLoreOverride, out gameLive, out gameDetSrc);
 
             s["hasVBCable"] = HasVBCable;
+            if (Updater != null)
+            {
+                s["appVersion"] = Updater.CurrentVersion;
+                s["latestVersion"] = Updater.LatestVersion;
+                s["updateAvailable"] = Updater.UpdateAvailable;
+                s["updateState"] = Updater.State ?? "idle";
+                s["updateTitle"] = Updater.ReleaseTitle ?? "";
+                s["updateNotes"] = Updater.ReleaseNotes ?? "";
+                s["updateUrl"] = Updater.ReleaseHtmlUrl ?? "";
+                s["updateMsg"] = Updater.StatusMessage ?? "";
+            }
             s["neuralTtsAvailable"] = NeuralTtsAvailable;
             s["captureMode"] = CaptureMode;
             s["voiceSourceMode"] = VoiceSourceMode ?? "both";
@@ -4331,6 +4344,7 @@ namespace DiscordTalkboy
             }
             catch { }
             StopPlayback();
+            if (Updater != null) { try { Updater.Dispose(); } catch { } }
             if (Cs2Chat != null) { try { Cs2Chat.Dispose(); } catch { } }
             lock (_deviceLock) { TearDownDevicesLocked(); }
             try { MediaFoundationApi.Shutdown(); } catch { }

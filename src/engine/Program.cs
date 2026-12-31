@@ -222,6 +222,7 @@ namespace DiscordTalkboy
                 if (path == "/api/lore") { WriteJson(resp, _audio.GetGameLoreSnapshot()); return; }
                 if (path == "/api/speakers") { WriteJson(resp, _audio.Speakers.GetSnapshot()); return; }
                 if (path == "/api/triggers") { WriteJson(resp, _audio.Triggers.GetSnapshot()); return; }
+                if (path == "/api/update/status") { WriteJson(resp, _audio.Updater.GetSnapshot()); return; }
                 if (path == "/api/devices")
                 {
                     var d = new Dictionary<string, object>();
@@ -239,6 +240,9 @@ namespace DiscordTalkboy
 
                 // Everything below is state-mutating or audio-triggering -> MUST be POST + valid X-Talkboy-Token!
                 if (!RequireMutationAuth(req, resp)) return;
+
+                if (path == "/api/update/check") { WriteJson(resp, _audio.Updater.CheckNowBlocking()); return; }
+                if (path == "/api/update/install") { WriteJson(resp, _audio.Updater.StartInstallUpdate()); return; }
 
                 if (path == "/api/tts")
                 {

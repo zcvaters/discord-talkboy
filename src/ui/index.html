@@ -681,7 +681,7 @@
       </div>
       <div class="logo-text">
         <span class="logo-name">TALKBOY</span>
-        <span class="logo-sub">Audio Studio</span>
+        <span class="logo-sub" id="appVerSub">Audio Studio</span>
       </div>
     </div>
 
@@ -773,6 +773,9 @@
         <span class="chip-status">
           <span class="dot violet" id="aiDot"></span><span id="aiEngineStatus">Local AI</span>
         </span>
+        <span class="chip-status clickable" id="updateTopChip" onclick="installAppUpdate()" style="display:none; background:linear-gradient(90deg,rgba(16,185,129,0.22),rgba(34,211,238,0.18)); border-color:rgba(16,185,129,0.55); color:#6ee7b7; font-weight:700;" title="New Talkboy Studio update available on GitHub — click for 1-click install &amp; restart!">
+          <span class="dot" style="background:#10b981; box-shadow:0 0 8px #10b981;"></span><span id="updateTopText">Update Ready</span>
+        </span>
       </div>
     </div>
 
@@ -794,6 +797,22 @@
 
   <!-- MAIN WORKSPACE -->
   <main class="main">
+
+    <!-- AUTOMATIC GITHUB RELEASE UPDATE NOTIFICATION BANNER -->
+    <div id="updateBanner" style="display:none; margin-bottom:10px; padding:10px 14px; border-radius:11px; background:linear-gradient(90deg, rgba(16,185,129,0.16), rgba(34,211,238,0.11), rgba(99,102,241,0.12)); border:1px solid rgba(16,185,129,0.45); align-items:center; justify-content:space-between; gap:12px; box-shadow:0 6px 20px rgba(16,185,129,0.12);">
+      <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+        <span style="display:inline-flex; align-items:center; justify-content:center; padding:3px 8px; border-radius:999px; background:rgba(16,185,129,0.25); border:1px solid rgba(16,185,129,0.5); color:#6ee7b7; font-size:10.5px; font-weight:800; letter-spacing:0.6px; white-space:nowrap;">NEW UPDATE</span>
+        <div style="min-width:0;">
+          <div id="updateBannerTitle" style="font-size:12.5px; font-weight:700; color:#ecfdf5;">Talkboy Studio update available!</div>
+          <div id="updateBannerSub" style="font-size:11px; color:var(--text-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Preserves all your mixer settings, Auto-Clips, voiceprints &amp; downloaded AI models.</div>
+        </div>
+      </div>
+      <div style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
+        <button class="btn btn-sm btn-primary" id="btnBannerInstall" onclick="installAppUpdate()" style="background:linear-gradient(135deg,#10b981,#0ea5e9); border-color:rgba(16,185,129,0.6);">1-Click Update &amp; Restart</button>
+        <a id="lnkBannerRelease" href="https://github.com/zcvaters/discord-talkboy/releases/latest" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">Release Notes</a>
+        <button class="btn btn-sm" onclick="dismissUpdateBanner()" title="Hide banner for this version">Later</button>
+      </div>
+    </div>
 
     <!-- VIEW 1: VOICEBOX (VOICEMOD-STYLE LIVE VOICE CHANGER + AMBIENCE + VOICELAB) -->
     <section class="pane active" id="paneVoice">
@@ -1643,6 +1662,20 @@ B: Chill chill put it in the garage, my Discord mic is literally wide open right
 
     <!-- VIEW 6: SETTINGS, LOCAL AI & HOTKEYS -->
     <section class="pane" id="paneSettings">
+      <div class="panel" style="display:flex; flex-direction:column; gap:10px;">
+        <div class="section-head" style="margin-bottom:0">
+          <div>
+            <div class="section-title">Automatic GitHub Updates</div>
+            <div class="section-sub" id="settingsUpdateSub">Automatically checks GitHub Releases every 15 minutes and preserves your settings, mixer routing, Auto-Clips, and downloaded AI models during updates.</div>
+          </div>
+          <div class="flex-row">
+            <span class="chip-status" id="settingsVerBadge">v1.0.3</span>
+            <button class="btn btn-sm" id="btnCheckUpdates" onclick="manualCheckUpdates()">Check for Updates</button>
+            <button class="btn btn-sm btn-primary" id="btnSettingsInstall" onclick="installAppUpdate()" style="display:none; background:linear-gradient(135deg,#10b981,#0ea5e9);">1-Click Update &amp; Restart</button>
+          </div>
+        </div>
+      </div>
+
       <div class="panel" style="display:flex; flex-direction:column; gap:11px;">
         <div class="section-head" style="margin-bottom:0">
           <div>
@@ -3058,6 +3091,132 @@ async function clearAutoClips() {
   pollAutoClips(true);
 }
 
+let dismissedUpdateVer = localStorage.getItem('tb_dismissed_update') || '';
+let updateRestartPolling = false;
+
+function syncUpdateUi(s) {
+  if (!s || !s.appVersion) return;
+  const curV = s.appVersion;
+  const latV = s.latestVersion || curV;
+  const avail = !!s.updateAvailable;
+  const uState = s.updateState || 'idle';
+
+  const subEl = document.getElementById('appVerSub');
+  if (subEl) subEl.textContent = 'Studio v' + curV;
+
+  const topChip = document.getElementById('updateTopChip');
+  const topTxt = document.getElementById('updateTopText');
+  if (topChip && topTxt) {
+    if (avail || uState === 'downloading' || uState === 'applying') {
+      topChip.style.display = 'inline-flex';
+      topTxt.textContent = (uState === 'downloading' || uState === 'applying')
+        ? ('Updating v' + latV + '...')
+        : ('Update v' + latV);
+    } else {
+      topChip.style.display = 'none';
+    }
+  }
+
+  const banner = document.getElementById('updateBanner');
+  if (banner) {
+    const showBanner = (avail && dismissedUpdateVer !== latV) || uState === 'downloading' || uState === 'applying';
+    banner.style.display = showBanner ? 'flex' : 'none';
+    if (showBanner) {
+      const bTitle = document.getElementById('updateBannerTitle');
+      const bSub = document.getElementById('updateBannerSub');
+      const bBtn = document.getElementById('btnBannerInstall');
+      const bLnk = document.getElementById('lnkBannerRelease');
+      if (bLnk && s.updateUrl) bLnk.href = s.updateUrl;
+      if (uState === 'downloading' || uState === 'applying') {
+        if (bTitle) bTitle.textContent = s.updateMsg || ('Installing Talkboy Studio v' + latV + ' & restarting...');
+        if (bBtn) { bBtn.disabled = true; bBtn.textContent = 'Updating...'; }
+      } else {
+        if (bTitle) bTitle.textContent = `Talkboy Studio v${latV} is available! (You have v${curV})`;
+        if (bSub) bSub.textContent = s.updateNotes ? s.updateNotes : 'Preserves all your mixer settings, Auto-Clips, voiceprints & downloaded AI models.';
+        if (bBtn) { bBtn.disabled = false; bBtn.textContent = '1-Click Update & Restart'; }
+      }
+    }
+  }
+
+  const sBadge = document.getElementById('settingsVerBadge');
+  const sInstall = document.getElementById('btnSettingsInstall');
+  const sSub = document.getElementById('settingsUpdateSub');
+  if (sBadge) {
+    sBadge.textContent = avail ? (`v${curV} -> v${latV} Ready!`) : (`v${curV} (Latest)`);
+  }
+  if (sInstall) sInstall.style.display = avail ? 'inline-flex' : 'none';
+  if (sSub && s.updateMsg) sSub.textContent = s.updateMsg + (s.updateNotes ? (' — ' + s.updateNotes) : '');
+}
+
+function dismissUpdateBanner() {
+  const topTxt = document.getElementById('updateTopText');
+  const m = topTxt && topTxt.textContent ? topTxt.textContent.match(/(\d+\.\d+\.\d+)/) : null;
+  if (m) {
+    dismissedUpdateVer = m[1];
+    try { localStorage.setItem('tb_dismissed_update', dismissedUpdateVer); } catch {}
+  }
+  const banner = document.getElementById('updateBanner');
+  if (banner) banner.style.display = 'none';
+}
+
+async function manualCheckUpdates() {
+  const btn = document.getElementById('btnCheckUpdates');
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+  try {
+    const res = await apiPost('/api/update/check');
+    dismissedUpdateVer = '';
+    try { localStorage.removeItem('tb_dismissed_update'); } catch {}
+    await pollStatus();
+    if (res && !res.updateAvailable) {
+      document.getElementById('statusMsg').textContent = `You're on the latest version (v${res.currentVersion})!`;
+    }
+  } catch {}
+  finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Check for Updates'; }
+  }
+}
+
+async function installAppUpdate() {
+  if (updateRestartPolling) return;
+  const bBtn = document.getElementById('btnBannerInstall');
+  if (bBtn) { bBtn.disabled = true; bBtn.textContent = 'Downloading...'; }
+  document.getElementById('statusMsg').textContent = 'Downloading latest release from GitHub & verifying SHA-256...';
+  try {
+    const res = await apiPost('/api/update/install');
+    if (!res || res.ok === false) {
+      document.getElementById('statusMsg').textContent = (res && res.error) ? res.error : 'Could not start auto-update.';
+      if (bBtn) { bBtn.disabled = false; bBtn.textContent = '1-Click Update & Restart'; }
+      return;
+    }
+    const targetVer = res.latestVersion || '';
+    updateRestartPolling = true;
+    let sawOffline = false;
+    let ticks = 0;
+    const waitTimer = setInterval(async () => {
+      ticks++;
+      try {
+        const st = await apiGet('/api/status');
+        if (st && st.appVersion && (sawOffline || (targetVer && st.appVersion === targetVer))) {
+          clearInterval(waitTimer);
+          location.reload();
+        }
+      } catch {
+        sawOffline = true;
+        const bTitle = document.getElementById('updateBannerTitle');
+        if (bTitle) bTitle.textContent = `Applying Talkboy Studio v${targetVer} & restarting engine...`;
+      }
+      if (ticks > 45) {
+        clearInterval(waitTimer);
+        updateRestartPolling = false;
+        location.reload();
+      }
+    }, 700);
+  } catch {
+    updateRestartPolling = false;
+    if (bBtn) { bBtn.disabled = false; bBtn.textContent = '1-Click Update & Restart'; }
+  }
+}
+
 async function pollLocalAiDaemon() {
   try {
     const a = await apiGet('/api/ai/status');
@@ -3375,6 +3534,7 @@ function applyStatus(s) {
   document.getElementById('hearSwitch').classList.toggle('on', hearMyself);
 
   document.getElementById('cableDot').className = 'dot' + (s.hasVBCable ? '' : ' amber');
+  syncUpdateUi(s);
   document.getElementById('cableStatus').textContent = s.hasVBCable ? 'VB-Cable' : 'No Cable';
   document.getElementById('isoDot').className = 'dot ' + (s.discordIsolated ? 'cyan' : 'amber');
   document.getElementById('isoStatus').textContent = s.discordIsolated ? 'Discord Isolated' : (captureMode === 'discord' ? 'Waiting Discord' : 'All PC Audio');
