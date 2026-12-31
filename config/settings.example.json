@@ -14,6 +14,7 @@
   "cs2ChatTiming": "instant",
   "cs2GsiTrolls": true,
   "cs2GsiChat": false,
+  "vaultAutoArchive": true,
   "autoClipTriggers": "",
   "captureMode": "discord",
   "voiceFocus": true,

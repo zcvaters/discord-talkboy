@@ -780,6 +780,9 @@
     </div>
 
     <div class="top-actions">
+      <button class="btn btn-sm" id="btnUltraMetaSlopTop" onclick="enableUltraMetaSlopMode(false)" oncontextmenu="event.preventDefault();enableUltraMetaSlopMode(true)" style="background:linear-gradient(135deg,rgba(236,72,153,0.32),rgba(56,189,248,0.28),rgba(168,85,247,0.32));border-color:rgba(244,114,182,0.7);color:#fdf2f8;font-weight:800;letter-spacing:0.3px;box-shadow:0 0 14px rgba(236,72,153,0.28)" title="ULTRA META GLASSES HYPE SLOP MODE: POV Phonk 808 Auto-Edits + Viral Meta Glasses CS2 Chat Leaks! (Right-click to ALSO enable Meta Glasses POV Live Mic!)">
+        ULTRA META SLOP <span class="kbd">^!U</span>
+      </button>
       <button class="btn btn-primary" onclick="grabPhraseIdx(0, 'blast')" title="Instantly blast last Discord spoken phrase">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
         Blast Last Phrase <span class="kbd">^!Q</span>
@@ -876,6 +879,12 @@
             <div class="voice-orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></svg></div>
             <div class="voice-name">Boss Choir</div>
             <div class="voice-desc">Dual sub-octave legion</div>
+          </div>
+          <div class="voice-card" data-micfx="metaglasses" onclick="setMicFx('metaglasses')" style="border-color:rgba(244,114,182,0.45)">
+            <span class="voice-active-pill"></span>
+            <div class="voice-orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="14" r="4"/><circle cx="18" cy="14" r="4"/><path d="M10 14h4"/><path d="M2 14V9l3-2"/><path d="M22 14V9l-3-2"/></svg></div>
+            <div class="voice-name" style="color:#f9a8d4">Meta Glasses POV</div>
+            <div class="voice-desc">Wake chime + temple mic + shutter</div>
           </div>
           <div class="voice-card" data-micfx="demon" onclick="setMicFx('demon')">
             <span class="voice-active-pill"></span>
@@ -1034,6 +1043,25 @@
           <button class="sfx-btn" onclick="playSfx('awp')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="5"/><line x1="12" y1="2" x2="12" y2="6"/></svg>CS2 AWP + Bolt</button>
           <button class="sfx-btn" onclick="playSfx('zeus')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>CS2 Zeus Zap</button>
           <button class="sfx-btn" onclick="playSfx('roundloss')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/><polyline points="17 18 23 18 23 12"/></svg>CS2 Round Loss</button>
+          <button class="sfx-btn" onclick="playSfx('metachime')" style="border-color:rgba(244,114,182,0.45);color:#f9a8d4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="14" r="4"/><circle cx="18" cy="14" r="4"/><path d="M10 14h4"/></svg>Meta Wake Chime</button>
+          <button class="sfx-btn" onclick="playSfx('metashutter')" style="border-color:rgba(56,189,248,0.45);color:#bae6fd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3"/></svg>Meta POV Shutter</button>
+          <button class="sfx-btn" onclick="playSfx('phonkdrop')" style="border-color:rgba(168,85,247,0.5);color:#e9d5ff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Phonk 808 Slop Drop</button>
+        </div>
+        <div style="margin-top:10px; padding-top:9px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:6px">
+          <span class="section-sub"><strong style="color:#fff">Quick-Speak CS2 Callout Assist</strong> — instant, zero-stutter radio callouts (left-click: Discord/CS2 • right-click: Ears):</span>
+          <div class="pill-list">
+            <button class="preset-pill" onclick="fireQuickCallout('One mid.', false)" oncontextmenu="event.preventDefault();fireQuickCallout('One mid.', true)">One mid</button>
+            <button class="preset-pill" onclick="fireQuickCallout('Rotating B.', false)" oncontextmenu="event.preventDefault();fireQuickCallout('Rotating B.', true)">Rotating B</button>
+            <button class="preset-pill" onclick="fireQuickCallout('Rotating A.', false)" oncontextmenu="event.preventDefault();fireQuickCallout('Rotating A.', true)">Rotating A</button>
+            <button class="preset-pill" onclick="fireQuickCallout('Need a drop please.', false)" oncontextmenu="event.preventDefault();fireQuickCallout('Need a drop please.', true)">Need drop</button>
+            <button class="preset-pill" onclick="fireQuickCallout('Bomb is down.', false)" oncontextmenu="event.preventDefault();fireQuickCallout('Bomb is down.', true)">Bomb down</button>
+            <button class="preset-pill" onclick="fireQuickCallout('Flash me in.', false)" oncontextmenu="event.preventDefault();fireQuickCallout('Flash me in.', true)">Flash me in</button>
+            <button class="preset-pill" onclick="fireQuickCallout('Save the AWP.', false)" oncontextmenu="event.preventDefault();fireQuickCallout('Save the AWP.', true)">Save AWP</button>
+            <button class="preset-pill" onclick="fireQuickCallout('Behind you!', false)" oncontextmenu="event.preventDefault();fireQuickCallout('Behind you!', true)">Behind you</button>
+            <button class="preset-pill" onclick="fireQuickCallout('Hold site, no peek.', false)" oncontextmenu="event.preventDefault();fireQuickCallout('Hold site, no peek.', true)">Hold site</button>
+          </div>
+        </div>
+        <div class="sfx-grid" style="margin-top:8px">
           <button class="sfx-btn" onclick="playSfx('c4')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/></svg>CS2 C4 Fast-Beep</button>
           <button class="sfx-btn" onclick="playSfx('hev')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12h4l3-9 4 18 3-9h6"/></svg>Source HEV Flatline</button>
           <button class="sfx-btn" onclick="playSfx('dink')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>CS2 Headshot Dink</button>
@@ -1071,8 +1099,10 @@
           <span class="live-text idle" id="liveTextReplay">Listening to Discord &amp; your mic in real time…</span>
           <span class="live-ms" id="liveMsReplay"></span>
           <button class="btn btn-sm btn-primary" style="background:rgba(16,185,129,0.22);border-color:rgba(16,185,129,0.55);color:#a7f3d0;box-shadow:none" onclick="sendLiveQuoteToCs2Chat()" title="Post this live Discord quote straight into CS2 [ALL] text chat! (Ctrl+Alt+T or tap = / F8 in CS2)">CS Chat <span class="kbd">^!T</span></button>
+          <button class="btn btn-sm" style="border-color:rgba(34,211,238,0.45);color:#67e8f9" onclick="smoothSpeakLive(false)" oncontextmenu="event.preventDefault();smoothSpeakLive(true)" title="Smooth-Speak: removes 'uh'/'um' fillers, repeated stutters, and long dead-air gaps from the latest real phrase! (Right-click for Ears)">Smooth</button>
           <button class="btn btn-sm btn-cyan" onclick="fireGameLoreLive(false)" oncontextmenu="event.preventDefault();fireGameLoreLive(true)" title="In-Universe Active Game Lore Sting / Callout! (Ctrl+Alt+K • Right-click for Ears)">Lore <span class="kbd">^!K</span></button>
           <button class="btn btn-sm btn-violet" onclick="songifyLive('whatchasay', false)" oncontextmenu="event.preventDefault();songifyLive('whatchasay', true)" title="Blooms phrase into a 5-part 'Whatcha Say' Prismizer Tragedy Choir! (Ctrl+Alt+S • Right-click for Ears)">Choir <span class="kbd">^!S</span></button>
+          <button class="btn btn-sm" style="background:linear-gradient(135deg,rgba(236,72,153,0.28),rgba(56,189,248,0.24));border-color:rgba(244,114,182,0.6);color:#fdf2f8" onclick="memeCutLive('metaglasses', false)" oncontextmenu="event.preventDefault();memeCutLive('metaglasses', true)" title="ULTRA META GLASSES HYPE SLOP Edit! (Ctrl+Alt+U • Right-click for Ears)">Meta Slop <span class="kbd">^!U</span></button>
           <button class="btn btn-sm btn-danger" onclick="memeCutLive('brainrot', false)" oncontextmenu="event.preventDefault();memeCutLive('brainrot', true)" title="TikTok Brainrot Stutter-Riser-Drop-Choir Hyper-Edit! (Ctrl+Alt+D • Right-click for Ears)">Brainrot <span class="kbd">^!D</span></button>
           <button class="btn btn-sm" onclick="clapbackLive('fight', false)" oncontextmenu="event.preventDefault();clapbackLive('fight', true)" title="HuggingFace MiniLM matches &amp; fires back a squadmate's REAL recorded clip! (Ctrl+Alt+H • Right-click for Ears)">Clapback <span class="kbd">^!H</span></button>
           <button class="btn btn-sm btn-amber" onclick="memeCutLive('bleep', false)" oncontextmenu="event.preventDefault();memeCutLive('bleep', true)" title="Unnecessary Censorship Dirty Bleep (Ctrl+Alt+C • Right-click for Ears)">Bleep <span class="kbd">^!C</span></button>
@@ -1161,6 +1191,7 @@
             <div class="section-sub">Silently transcribes your friends' wildest Discord quotes via 90ms Parakeet TDT and automatically posts them straight into CS2 [ALL] text chat (zero movement freeze!).</div>
           </div>
           <div class="flex-row">
+            <button class="btn btn-sm btn-primary" style="background:linear-gradient(90deg,rgba(236,72,153,0.32),rgba(56,189,248,0.28));border-color:rgba(244,114,182,0.65);color:#fdf2f8;font-weight:800" onclick="enableUltraMetaSlopMode(false)" oncontextmenu="event.preventDefault();enableUltraMetaSlopMode(true)" title="Arm ULTRA META GLASSES HYPE SLOP: POV Phonk 808 Auto-Echoes + Meta POV CS2 Chat! (Right-click to ALSO enable Meta Glasses Live Mic)">Ultra Meta Slop</button>
             <button class="btn btn-sm btn-primary" style="background:linear-gradient(90deg,rgba(245,158,11,0.28),rgba(16,185,129,0.24));border-color:rgba(245,158,11,0.6);color:#fef3c7" onclick="enableCs2TrollsOnly()" title="Enable ONLY CS2 trolls: Chat Leaker + CS2 Audio Stings/Lore + CS2 Auto-Reactions + CS2 GSI (turns OFF mic FX, ambience &amp; gaslight!)">CS2 Only Mode</button>
             <button class="btn btn-sm btn-primary" id="btnAutoEnable" onclick="toggleAutoClip()">Auto-Clip: ON</button>
             <button class="btn btn-sm btn-primary" id="btnAutoCs2Chat" style="background:rgba(16,185,129,0.24);border-color:rgba(16,185,129,0.6);color:#a7f3d0" onclick="toggleAutoCs2Chat()" title="Automatically posts newly captured Discord Auto-Clip quotes straight into CS2 text chat!">CS2 Auto-Chat: ON</button>
@@ -1185,6 +1216,7 @@
               <button data-cstyle="attribution" onclick="setCs2ChatStyle('attribution')" title="'quote' - guy in Discord">Receipt</button>
               <button data-cstyle="radio" onclick="setCs2ChatStyle('radio')" title="(DISCORD) Name @ Map: 'quote'">Radio</button>
               <button data-cstyle="caught" onclick="setCs2ChatStyle('caught')" title="[CAUGHT IN 4K] 'quote'">4K</button>
+              <button data-cstyle="metaglasses" onclick="setCs2ChatStyle('metaglasses')" title="POV: [Meta Glasses] Name: 'quote' (CLIPPED IN 4K)">Meta POV</button>
             </div>
           </div>
           <div class="seg-wrap">
@@ -1231,6 +1263,7 @@
             <div class="seg" id="echoModeSeg">
               <button data-emode="smart" class="active-accent" onclick="setAutoEchoMode('smart')" title="Dynamic mix: Active Game Lore Comms + 1.0x Dirty Bleep + Caught-in-4K + Reverb Slam + Whatcha Say Choir (rarely slow-mo!)">Smart Mix + Lore</button>
               <button data-emode="lore" onclick="setAutoEchoMode('lore')" title="Always answers Gold moments with distinct in-universe lore from the game you are playing!">Game Lore Only</button>
+              <button data-emode="slop" onclick="setAutoEchoMode('slop')" title="ULTRA META GLASSES HYPE SLOP: Meta Wake Chime + POV Shutter + Stutter Riser + Memphis Phonk 808 + Vine Boom + Airhorn!">Meta Slop</button>
               <button data-emode="cuts" onclick="setAutoEchoMode('cuts')" title="1.0x normal-speed surgical cuts only (Dirty Bleep, Caught-4K, Reverb Slam, Choir — zero slow-mo!)">1.0x Cuts Only</button>
               <button data-emode="slow" onclick="setAutoEchoMode('slow')" title="Classic 0.78x Talkboy slow-mo echo">Slow-Mo</button>
             </div>
@@ -1258,6 +1291,19 @@
           </div>
         </div>
 
+        <div class="toolbar" style="padding:7px 10px; flex-direction:column; align-items:stretch; gap:7px; border-color:rgba(168,85,247,0.30); background:linear-gradient(90deg, rgba(168,85,247,0.08), rgba(0,0,0,0.22))">
+          <div class="flex-row" style="justify-content:space-between; gap:8px">
+            <span class="seg-lbl" style="color:#d8b4fe">Squad Voices — Click ▶ to hear in ears, type real name &amp; press Enter (updates CS2 Chat, Live Replay &amp; Vault!)</span>
+            <div class="flex-row" style="gap:6px">
+              <button class="btn btn-sm btn-cyan" onclick="consolidateSpeakers()" title="Auto-merge duplicate voiceprints and remove 0-clip ghosts">Clean &amp; Merge Dupes</button>
+            </div>
+          </div>
+          <div class="pill-list" id="autoSquadRosterBar" style="gap:7px">
+            <span class="section-sub">Loading squad voiceprints…</span>
+          </div>
+          <div class="pill-list" id="cs2TeammateChips" style="display:none; gap:5px"></div>
+        </div>
+
         <div class="toolbar" style="padding:6px 10px">
           <div class="flex-row" style="flex:1; min-width:180px; flex-wrap:nowrap">
             <input type="text" id="autoSearch" style="flex:1; padding:5px 9px; font-size:11.5px" placeholder="Search captured quotes…" oninput="renderAutoClipsFiltered()">
@@ -1281,8 +1327,10 @@
           <span class="live-text idle" id="liveTextAuto">Listening to Discord &amp; your mic in real time…</span>
           <span class="live-ms" id="liveMsAuto"></span>
           <button class="btn btn-sm btn-primary" style="background:rgba(16,185,129,0.22);border-color:rgba(16,185,129,0.55);color:#a7f3d0;box-shadow:none" onclick="sendLiveQuoteToCs2Chat()" title="Post this live Discord quote straight into CS2 [ALL] text chat! (Ctrl+Alt+T or tap = / F8 in CS2)">CS Chat <span class="kbd">^!T</span></button>
+          <button class="btn btn-sm" style="border-color:rgba(34,211,238,0.45);color:#67e8f9" onclick="smoothSpeakLive(false)" oncontextmenu="event.preventDefault();smoothSpeakLive(true)" title="Smooth-Speak: removes 'uh'/'um' fillers, repeated stutters, and long dead-air gaps from the latest real phrase! (Right-click for Ears)">Smooth</button>
           <button class="btn btn-sm btn-cyan" onclick="fireGameLoreLive(false)" oncontextmenu="event.preventDefault();fireGameLoreLive(true)" title="In-Universe Active Game Lore Sting / Callout! (Ctrl+Alt+K • Right-click for Ears)">Lore <span class="kbd">^!K</span></button>
           <button class="btn btn-sm btn-violet" onclick="songifyLive('whatchasay', false)" oncontextmenu="event.preventDefault();songifyLive('whatchasay', true)" title="Blooms phrase into a 5-part 'Whatcha Say' Prismizer Tragedy Choir! (Ctrl+Alt+S • Right-click for Ears)">Choir <span class="kbd">^!S</span></button>
+          <button class="btn btn-sm" style="background:linear-gradient(135deg,rgba(236,72,153,0.28),rgba(56,189,248,0.24));border-color:rgba(244,114,182,0.6);color:#fdf2f8" onclick="memeCutLive('metaglasses', false)" oncontextmenu="event.preventDefault();memeCutLive('metaglasses', true)" title="ULTRA META GLASSES HYPE SLOP Edit! (Ctrl+Alt+U • Right-click for Ears)">Meta Slop <span class="kbd">^!U</span></button>
           <button class="btn btn-sm btn-danger" onclick="memeCutLive('brainrot', false)" oncontextmenu="event.preventDefault();memeCutLive('brainrot', true)" title="TikTok Brainrot Stutter-Riser-Drop-Choir Hyper-Edit! (Ctrl+Alt+D • Right-click for Ears)">Brainrot <span class="kbd">^!D</span></button>
           <button class="btn btn-sm" onclick="clapbackLive('fight', false)" oncontextmenu="event.preventDefault();clapbackLive('fight', true)" title="HuggingFace MiniLM matches &amp; fires back a squadmate's REAL recorded clip! (Ctrl+Alt+H • Right-click for Ears)">Clapback <span class="kbd">^!H</span></button>
           <button class="btn btn-sm btn-amber" onclick="memeCutLive('bleep', false)" oncontextmenu="event.preventDefault();memeCutLive('bleep', true)" title="Unnecessary Censorship Dirty Bleep (Ctrl+Alt+C • Right-click for Ears)">Bleep <span class="kbd">^!C</span></button>
@@ -1428,7 +1476,7 @@ B: Chill chill put it in the garage, my Discord mic is literally wide open right
             <div class="section-sub">Turn what your friend JUST yelled into a lush 5-part "Whatcha Say" tragedy choir, a viral TikTok stutter-drop hyper-edit, or stage a crossed-VC Discord bug quoting their exact words!</div>
           </div>
           <div class="flex-row" style="gap:12px">
-            <label class="check-lbl" style="font-size:11.5px" title="Runs DPDFNet2 48kHz HR neural vocal isolation first"><input type="checkbox" id="chkStudioClean"> 48kHz AI Vocal Clean</label>
+            <label class="check-lbl" style="font-size:11.5px" title="Runs DPDFNet2 48kHz HR neural vocal isolation + TD-PSOLA pitch matching first"><input type="checkbox" id="chkStudioClean" checked> 48kHz AI Vocal Clean</label>
             <label class="check-lbl" style="font-size:11.5px"><input type="checkbox" id="chkMemeEars"> Preview in Ears Only</label>
           </div>
         </div>
@@ -1439,6 +1487,10 @@ B: Chill chill put it in the garage, my Discord mic is literally wide open right
         </div>
 
         <div class="combo-grid">
+          <button class="combo-card" onclick="triggerMemeTarget('metaglasses')" style="border-color:rgba(244,114,182,0.55);background:linear-gradient(135deg,rgba(236,72,153,0.16),rgba(56,189,248,0.12))">
+            <span class="combo-title" style="color:#f9a8d4">ULTRA META GLASSES HYPE SLOP <span class="kbd">^!U</span></span>
+            <span class="combo-desc">Meta AI Wake Chime → POV Shutter → Temple-Mic EQ → Pitch Riser → NUCLEAR Memphis Phonk 808 Cowbell + Vine Boom + Airhorn Drop!</span>
+          </button>
           <button class="combo-card" onclick="triggerSongifyTarget('whatchasay')">
             <span class="combo-title" style="color:#e9d5ff">"Whatcha Say" 5-Part Tragedy Choir <span class="kbd">^!S</span></span>
             <span class="combo-desc">Plays setup clean → dramatic impact freeze → giant 5-voice Imogen Heap vocal harmony chords (zero cheesy drums!)</span>
@@ -1471,6 +1523,7 @@ B: Chill chill put it in the garage, my Discord mic is literally wide open right
           <div class="pill-list">
             <button class="preset-pill" style="border-color:rgba(34,211,238,0.45);color:#67e8f9" onclick="clapbackLive('fight', document.getElementById('chkMemeEars').checked)" title="Answers what was just said using ANOTHER homie's actual recorded clip! (Ctrl+Alt+H)">Cross-Homie Fight Clapback (^!H)</button>
             <button class="preset-pill" style="border-color:rgba(168,85,247,0.45);color:#e9d5ff" onclick="clapbackLive('selfown', document.getElementById('chkMemeEars').checked)" title="Answers them using THEIR OWN past recorded voice clip!">Hypocrisy Self-Own Clapback</button>
+            <button class="preset-pill" style="border-color:rgba(16,185,129,0.5);color:#6ee7b7" onclick="smoothSpeakTarget()" title="Removes hesitation fillers ('uh'/'um'), repeated stuttered words, and long pauses from the target clip or live phrase!">Smooth-Speak (De-Stutter)</button>
             <button class="preset-pill" style="border-color:rgba(245,158,11,0.45);color:#fcd34d" onclick="triggerMemeTarget('bleep')">Dirty Auto-Bleep (^!C)</button>
             <button class="preset-pill" onclick="triggerMemeTarget('mocking')">Mocking SpongeBob (^!G)</button>
             <button class="preset-pill" onclick="triggerMemeTarget('reverbslam')">Last-Word Reverb Slam</button>
@@ -1527,9 +1580,12 @@ B: Chill chill put it in the garage, my Discord mic is literally wide open right
             <div class="section-title">Type-to-Assemble Word Vault (Auto-Coalesces Natural Sub-Phrases)</div>
             <div class="section-sub">Adjacent words from the same clip merge automatically into smooth continuous phrases. Lock to 1 homie above so every word uses the same voice!</div>
           </div>
-          <div class="flex-row" style="gap:7px">
+          <div class="flex-row" style="gap:7px; flex-wrap:wrap">
             <span class="chip-status" id="vaultCountBadge">0 words indexed</span>
-            <button class="btn btn-sm btn-cyan" onclick="loadGlobalWordVault(true)">Re-Index Vault</button>
+            <span class="chip-status" id="vaultDiskBadge" title="Persistent Word Vault (replaces the old 25-clip wipe! Max 300 clips / 180 MB)">Vault: 0 clips</span>
+            <button class="btn btn-sm btn-primary" id="btnVaultAuto" onclick="toggleVaultAutoArchive()" title="Automatically archives verbal clips &amp; word timestamps per speaker into the persistent Word Vault (100% real voice, zero cloning)">Vault Save: ON</button>
+            <button class="btn btn-sm btn-cyan" onclick="backfillAndReloadVault()">Sync &amp; Re-Index</button>
+            <button class="btn btn-sm btn-danger" onclick="wipeActiveVaultSpeaker()" title="Delete all persisted Vault clips for the currently selected speaker (or clear all when All is selected)">Wipe Vault</button>
           </div>
         </div>
 
@@ -1747,6 +1803,7 @@ B: Chill chill put it in the garage, my Discord mic is literally wide open right
         </div>
         <div class="hk-grid">
           <div class="hk-row"><span>Leak Last Discord Quote to CS2 Chat</span><span class="kbd">Ctrl+Alt+T</span></div>
+          <div class="hk-row"><span>ULTRA META GLASSES HYPE SLOP Edit</span><span class="kbd">Ctrl+Alt+U</span></div>
           <div class="hk-row"><span>Re-Send Staged Quote Inside CS2</span><span class="kbd">= or F8</span></div>
           <div class="hk-row"><span>"Whatcha Say" 5-Part Tragedy Choir</span><span class="kbd">Ctrl+Alt+S</span></div>
           <div class="hk-row"><span>TikTok Brainrot Stutter-Drop Edit</span><span class="kbd">Ctrl+Alt+D</span></div>
@@ -2237,6 +2294,7 @@ function syncCs2ChatUI(enabled, chan, style, extra) {
   document.querySelectorAll('#cs2CdSeg button[data-ccd]').forEach(b => b.className = (parseInt(b.dataset.ccd, 10) === cs2ChatCooldownSec ? 'active-accent' : ''));
   if (extra && extra.cs2Gsi) {
     const g = extra.cs2Gsi;
+    if (Array.isArray(g.teammates)) renderCs2TeammateChips(g.teammates);
     const dot = document.getElementById('cs2GsiDot');
     const txt = document.getElementById('cs2GsiText');
     if (dot) dot.className = 'dot ' + (g.live ? '' : 'amber');
@@ -2256,6 +2314,11 @@ async function enableCs2TrollsOnly() {
   applyStatus(s);
   pollAutoClips(true);
   try { renderTriggers(await apiGet('/api/triggers')); } catch {}
+}
+async function enableUltraMetaSlopMode(withMic) {
+  const s = await apiPost('/api/meta/slop-mode?mic=' + (withMic ? 1 : 0));
+  applyStatus(s);
+  pollAutoClips(true);
 }
 async function toggleAutoCs2Chat() {
   syncCs2ChatUI(!autoCs2Chat, cs2ChatChannel, cs2ChatStyle);
@@ -2448,9 +2511,11 @@ function renderAutoClipsFiltered() {
     };
     acts.append(
       mkBtn('CS Chat', 'btn-cyan', () => sendQuoteToCs2Chat(c.quote, c.speakerLabel || ''), null, 'Leak this exact quote straight into CS2 text chat! (Auto-posts when you click into CS2, or tap = / F8)'),
+      mkBtn('Smooth', '', () => smoothSpeakClip('autoclip', c.file, false), () => smoothSpeakClip('autoclip', c.file, true), 'De-stutter, cut uh/um fillers, and tighten long pauses (Right-click for Ears)'),
       mkBtn('Preview', '', () => playAutoClip(c.file, false, true)),
       mkBtn('Blast', 'btn-primary', () => playAutoClip(c.file, false, false)),
       mkBtn('Choir', 'btn-violet', () => songifyClip('autoclip', c.file, 'whatchasay', false), () => songifyClip('autoclip', c.file, 'whatchasay', true), '"Whatcha Say" 5-Part Prismizer Tragedy Choir! (Right-click for Ears)'),
+      mkBtn('Meta Slop', '', () => memeCutClip('autoclip', c.file, 'metaglasses', false), () => memeCutClip('autoclip', c.file, 'metaglasses', true), 'ULTRA META GLASSES HYPE SLOP Phonk 808 Edit! (Right-click for Ears)'),
       mkBtn('Brainrot', 'btn-danger', () => memeCutClip('autoclip', c.file, 'brainrot', false), () => memeCutClip('autoclip', c.file, 'brainrot', true), 'TikTok Brainrot Stutter-Drop-Choir Hyper-Edit! (Right-click for Ears)'),
       mkBtn('Bleep', 'btn-amber', () => memeCutClip('autoclip', c.file, 'bleep', false), () => memeCutClip('autoclip', c.file, 'bleep', true), 'Unnecessary Censorship Dirty Bleep (Right-click for Ears)'),
       mkBtn('Chop', '', () => openClipInChopper('autoclip', c.file, c.quote), null, 'Open in AI Troll Lab'),
@@ -2487,6 +2552,67 @@ function isStudioCleanChecked() {
   return !!(el && el.checked);
 }
 
+async function smoothSpeakLive(monitorOnly) {
+  const clean = isStudioCleanChecked() ? 1 : 0;
+  document.getElementById('statusMsg').textContent = 'Smooth-Speak: cutting fillers, stutters & long pauses…';
+  const s = await apiPost(`/api/smooth/live?clean=${clean}&monitorOnly=${monitorOnly?1:0}`);
+  trimStart = 0; trimEnd = 1; updateTrimUI(); applyStatus(s);
+}
+async function smoothSpeakClip(source, file, monitorOnly) {
+  const clean = isStudioCleanChecked() ? 1 : 0;
+  document.getElementById('statusMsg').textContent = `Smooth-Speak polishing ${file}…`;
+  const s = await apiPost(`/api/smooth/clip?source=${encodeURIComponent(source)}&file=${encodeURIComponent(file)}&clean=${clean}&monitorOnly=${monitorOnly?1:0}`);
+  trimStart = 0; trimEnd = 1; updateTrimUI(); applyStatus(s);
+}
+async function smoothSpeakTarget() {
+  const sel = document.getElementById('trollTargetSelect');
+  const val = sel ? sel.value : 'live';
+  const ears = !!(document.getElementById('chkMemeEars') && document.getElementById('chkMemeEars').checked);
+  if (val === 'live') return smoothSpeakLive(ears);
+  const idx = val.indexOf('|');
+  if (idx > 0) return smoothSpeakClip(val.slice(0, idx), val.slice(idx + 1), ears);
+  return smoothSpeakLive(ears);
+}
+async function fireQuickCallout(text, monitorOnly) {
+  const s = await apiPost(`/api/cs2/callout?text=${encodeURIComponent(text)}&monitorOnly=${monitorOnly?1:0}`);
+  applyStatus(s);
+}
+let vaultAutoArchive = true;
+function syncVaultStatsUI(v, autoOn) {
+  if (typeof autoOn === 'boolean') vaultAutoArchive = autoOn;
+  const vb = document.getElementById('btnVaultAuto');
+  if (vb) {
+    vb.textContent = vaultAutoArchive ? 'Vault Save: ON' : 'Vault Save: OFF';
+    vb.className = 'btn btn-sm ' + (vaultAutoArchive ? 'btn-primary' : '');
+  }
+  const db = document.getElementById('vaultDiskBadge');
+  if (db && v) {
+    db.textContent = `Vault: ${v.clipCount || 0} clips • ${v.uniqueWords || 0} uniq words • ${v.sizeMb || 0}MB`;
+  }
+}
+async function toggleVaultAutoArchive() {
+  vaultAutoArchive = !vaultAutoArchive;
+  const v = await apiPost('/api/vault/config?auto=' + (vaultAutoArchive ? 1 : 0));
+  syncVaultStatsUI(v, vaultAutoArchive);
+}
+async function backfillAndReloadVault() {
+  document.getElementById('statusMsg').textContent = 'Syncing Auto-Clips into Persistent Word Vault…';
+  const v = await apiPost('/api/vault/backfill');
+  syncVaultStatsUI(v);
+  await loadGlobalWordVault(true);
+}
+async function wipeActiveVaultSpeaker() {
+  const spk = activeTrollSpeaker || 'all';
+  const msg = spk === 'all'
+    ? 'Clear ALL persisted clips from the Word Vault? (Cannot be undone)'
+    : 'Delete all persisted Word Vault clips for the selected speaker?';
+  if (!confirm(msg)) return;
+  const v = spk === 'all'
+    ? await apiPost('/api/vault/clear')
+    : await apiPost('/api/vault/wipe-speaker?id=' + encodeURIComponent(spk));
+  syncVaultStatsUI(v);
+  await loadGlobalWordVault(true);
+}
 async function songifyLive(style, monitorOnly) {
   const clean = isStudioCleanChecked() ? 1 : 0;
   document.getElementById('statusMsg').textContent = `Auto-Tuning live Discord phrase into ${style.toUpperCase()} song…`;
@@ -2546,8 +2672,104 @@ async function runHotMicPrank(prankId) {
   trimStart = 0; trimEnd = 1; updateTrimUI(); applyStatus(s);
 }
 
-// === SQUAD VOICE PROFILES (WeSpeaker CAM++) & OUT-OF-CONTEXT RECEIPT MINER ===
+// === SQUAD VOICE PROFILES (WeSpeaker CAM++) & INLINE ROSTER NAMING ===
+let activeRenameFocusId = '';
+function renderCs2TeammateChips(names) {
+  const box = document.getElementById('cs2TeammateChips');
+  if (!box) return;
+  if (!names || !names.length) { box.style.display = 'none'; return; }
+  box.style.display = 'flex';
+  box.innerHTML = '<span class="seg-lbl" style="font-size:10px; color:#6ee7b7">CS2 Teammates (click to fill active name box):</span>';
+  for (const nm of names) {
+    const b = document.createElement('button');
+    b.className = 'btn btn-sm';
+    b.style.padding = '2px 7px'; b.style.fontSize = '11px';
+    b.textContent = nm;
+    b.addEventListener('click', () => {
+      const targetId = activeRenameFocusId || (squadSpeakers.find(x => x.id !== 'spk_self' && /^Homie #/i.test(x.label || '')) || {}).id;
+      if (targetId) renameSpeakerDirect(targetId, nm);
+    });
+    box.appendChild(b);
+  }
+}
+
+function renderAutoSquadRoster() {
+  const bar = document.getElementById('autoSquadRosterBar');
+  if (!bar) return;
+  // Don't rebuild while user is actively typing in one of our inline rename inputs!
+  if (document.activeElement && bar.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+  bar.innerHTML = '';
+  if (!squadSpeakers || !squadSpeakers.length) {
+    bar.innerHTML = '<span class="section-sub">Waiting for squad voices in Discord…</span>';
+    return;
+  }
+
+  for (const sp of squadSpeakers) {
+    const wrap = document.createElement('div');
+    wrap.className = 'spk-pill';
+    wrap.style.gap = '6px'; wrap.style.padding = '4px 7px'; wrap.style.cursor = 'default';
+    if (sp.sampleQuote) wrap.title = `Sample quote: "${sp.sampleQuote}"`;
+
+    const playBtn = document.createElement('button');
+    playBtn.className = 'btn btn-sm btn-cyan';
+    playBtn.style.padding = '2px 6px'; playBtn.style.fontSize = '11px';
+    playBtn.textContent = '▶';
+    playBtn.title = sp.sampleQuote ? `Hear in ears: "${sp.sampleQuote}"` : 'Hear a sample clip in your headphones';
+    playBtn.addEventListener('click', () => previewSpeakerVoice(sp.id));
+
+    const dot = document.createElement('span');
+    dot.className = `spk-badge spk-c${(sp.colorIdx || 0) % 6}`;
+    dot.style.width = '10px'; dot.style.height = '10px'; dot.style.padding = '0'; dot.style.borderRadius = '50%'; dot.style.display = 'inline-block';
+
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = sp.label || sp.id;
+    inp.dataset.spkid = sp.id;
+    inp.style.width = '98px'; inp.style.padding = '2px 6px'; inp.style.fontSize = '11.5px'; inp.style.fontWeight = '700';
+    inp.style.background = 'rgba(0,0,0,0.35)'; inp.style.border = '1px solid rgba(255,255,255,0.14)'; inp.style.borderRadius = '6px'; inp.style.color = '#fff';
+    inp.addEventListener('focus', () => { activeRenameFocusId = sp.id; inp.select(); });
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+    });
+    inp.addEventListener('blur', () => {
+      const v = inp.value.trim();
+      if (v && v !== sp.label) renameSpeakerDirect(sp.id, v);
+    });
+
+    const meta = document.createElement('span');
+    meta.style.fontSize = '10.5px'; meta.style.color = 'var(--text-3)';
+    const wCount = sp.vaultWords ? ` • ${sp.vaultWords}w` : '';
+    meta.textContent = `${sp.clipCount || 0}c${wCount}`;
+
+    wrap.append(playBtn, dot, inp, meta);
+
+    if (sp.id !== 'spk_self' && squadSpeakers.filter(x => x.id !== 'spk_self').length > 1) {
+      const mSel = document.createElement('select');
+      mSel.style.padding = '1px 4px'; mSel.style.fontSize = '10.5px'; mSel.style.maxWidth = '82px';
+      mSel.style.background = 'rgba(0,0,0,0.35)'; mSel.style.color = 'var(--text-2)';
+      mSel.title = `Merge ${sp.label} into another homie if they are the same person`;
+      const defOpt = document.createElement('option');
+      defOpt.value = ''; defOpt.textContent = 'Merge →';
+      mSel.appendChild(defOpt);
+      for (const other of squadSpeakers) {
+        if (other.id === sp.id || other.id === 'spk_self') continue;
+        const o = document.createElement('option');
+        o.value = other.id; o.textContent = other.label;
+        mSel.appendChild(o);
+      }
+      mSel.addEventListener('change', () => {
+        const into = mSel.value;
+        mSel.value = '';
+        if (into) mergeSpeakersDirect(sp.id, into);
+      });
+      wrap.appendChild(mSel);
+    }
+    bar.appendChild(wrap);
+  }
+}
+
 function renderSquadProfilesBar() {
+  renderAutoSquadRoster();
   const bar = document.getElementById('squadProfilesBar');
   if (!bar) return;
   bar.innerHTML = '';
@@ -2561,11 +2783,17 @@ function renderSquadProfilesBar() {
   for (const sp of squadSpeakers) {
     const p = document.createElement('button');
     p.className = 'spk-pill' + (activeTrollSpeaker === sp.id ? ' active' : '');
+    const play = document.createElement('span');
+    play.className = 'edit-spk';
+    play.textContent = '▶';
+    play.title = sp.sampleQuote ? `Hear in ears: "${sp.sampleQuote}"` : 'Hear voice in headphones';
+    play.addEventListener('click', e => { e.stopPropagation(); previewSpeakerVoice(sp.id); });
     const dot = document.createElement('span');
     dot.className = `spk-badge spk-c${(sp.colorIdx || 0) % 6}`;
     dot.textContent = sp.label;
     const stats = document.createElement('span');
-    stats.textContent = `${sp.clipCount} clip${sp.clipCount === 1 ? '' : 's'}` + (sp.laughCount ? ` • ${sp.laughCount} laugh` : '');
+    const vw = sp.vaultWords ? ` • ${sp.vaultWords}w` : '';
+    stats.textContent = `${sp.clipCount}c${vw}`;
     const ed = document.createElement('span');
     ed.className = 'edit-spk';
     ed.textContent = '✎';
@@ -2574,9 +2802,65 @@ function renderSquadProfilesBar() {
       e.stopPropagation();
       promptRenameSpeaker(sp.id, sp.label);
     });
-    p.append(dot, stats, ed);
+    p.append(play, dot, stats, ed);
     p.addEventListener('click', () => selectTrollSpeaker(sp.id));
     bar.appendChild(p);
+  }
+
+  const cleanBtn = document.createElement('button');
+  cleanBtn.className = 'btn btn-sm btn-cyan';
+  cleanBtn.textContent = 'Clean Dupes';
+  cleanBtn.title = 'Merge drifted duplicate voiceprints & remove 0-clip ghosts';
+  cleanBtn.addEventListener('click', () => consolidateSpeakers());
+  bar.appendChild(cleanBtn);
+}
+
+async function previewSpeakerVoice(spkId) {
+  const s = await apiPost('/api/speakers/preview?id=' + encodeURIComponent(spkId));
+  applyStatus(s);
+}
+
+async function renameSpeakerDirect(spkId, newName) {
+  const clean = (newName || '').trim();
+  if (!clean) return;
+  const res = await apiPost(`/api/speakers/rename?id=${encodeURIComponent(spkId)}&name=${encodeURIComponent(clean)}`);
+  if (res && Array.isArray(res.speakers)) {
+    squadSpeakers = res.speakers;
+    syncAutoSpeakerDropdown();
+    renderSquadProfilesBar();
+    lastAutoSig = '';
+    lastPhraseSig = '';
+    pollAutoClips(true);
+    pollPhrases(true);
+    if (document.getElementById('paneRemix').classList.contains('active')) {
+      loadGlobalWordVault(true);
+      mineComedyReceipts(false);
+    }
+    document.getElementById('statusMsg').textContent = `Renamed homie -> ${clean}!`;
+  }
+}
+
+async function mergeSpeakersDirect(fromId, intoId) {
+  const res = await apiPost(`/api/speakers/merge?from=${encodeURIComponent(fromId)}&into=${encodeURIComponent(intoId)}`);
+  if (res && Array.isArray(res.speakers)) {
+    squadSpeakers = res.speakers;
+    syncAutoSpeakerDropdown();
+    renderSquadProfilesBar();
+    lastAutoSig = '';
+    pollAutoClips(true);
+    document.getElementById('statusMsg').textContent = 'Merged duplicate voice profile!';
+  }
+}
+
+async function consolidateSpeakers() {
+  const res = await apiPost('/api/speakers/consolidate');
+  if (res && Array.isArray(res.speakers)) {
+    squadSpeakers = res.speakers;
+    syncAutoSpeakerDropdown();
+    renderSquadProfilesBar();
+    lastAutoSig = '';
+    pollAutoClips(true);
+    document.getElementById('statusMsg').textContent = `Squad cleaned: merged ${res.merged || 0} dupes, pruned ${res.pruned || 0} ghosts!`;
   }
 }
 
@@ -2587,17 +2871,15 @@ async function selectTrollSpeaker(spkId) {
 }
 
 async function promptRenameSpeaker(spkId, curLabel) {
-  const next = prompt(`Rename voice profile "${curLabel}" (e.g. Tyler, Alex, Sam):`, curLabel);
-  if (!next || !next.trim()) return;
-  const res = await apiPost(`/api/speakers/rename?id=${encodeURIComponent(spkId)}&name=${encodeURIComponent(next.trim())}`);
-  if (res && Array.isArray(res.speakers)) {
-    squadSpeakers = res.speakers;
-    syncAutoSpeakerDropdown();
-    renderSquadProfilesBar();
-    lastAutoSig = '';
-    pollAutoClips(true);
-    mineComedyReceipts(false);
+  // Prefer focusing inline input on Auto-Clips if visible; fall back to clean prompt
+  const inp = document.querySelector(`#autoSquadRosterBar input[data-spkid="${spkId}"]`);
+  if (inp && document.getElementById('paneAuto').classList.contains('active')) {
+    inp.focus(); inp.select();
+    return;
   }
+  const next = prompt(`Rename voice profile "${curLabel}" (e.g. Mike, Jake, Alex):`, curLabel);
+  if (!next || !next.trim()) return;
+  await renameSpeakerDirect(spkId, next.trim());
 }
 
 function setReceiptCategory(cat) {
@@ -3133,7 +3415,7 @@ function updateRuleTargetOptions() {
   else if (act === 'mocking') opts = [['mocking','Mocking SpongeBob Pitch-Wobble']];
   else if (act === 'caught4k') opts = [['caught4k','Mid-Sentence Cut + Scratch + Vine Boom']];
   else if (act === 'reverbslam') opts = [['reverbslam','1.85s Stadium Reverb + Sub Drop on Last Word']];
-  else if (act === 'sfx') opts = [['votekick','CS2 Vote Kick (F1 Ballot!)'],['flashbang','CS2 Flashbang + Tinnitus Ring'],['defuse','CS2 Defuse Kit + Chime'],['awp','CS2 AWP Boom + Bolt Cycle'],['zeus','CS2 Zeus x27 Zap'],['roundloss','CS2 Round-Loss Brass'],['c4','CS2 C4 Fast-Beep + Boom'],['hev','Source HEV Death Flatline'],['dink','CS2 Headshot Double-Dink'],['dc','Fake Disconnect Tone'],['join','Fake Discord Voice Join'],['leave','Fake Discord Voice Leave'],['boom','Sub Bass Vine Boom'],['knock','Muffled Room Door Knock'],['airhorn','Triple Airhorn'],['beep','1kHz Censor Beep'],['scratch','Vinyl Scratch']];
+  else if (act === 'sfx') opts = [['phonkdrop','Phonk 808 Slop Drop'],['metachime','Meta Glasses Wake Chime'],['metashutter','Meta POV Camera Shutter'],['votekick','CS2 Vote Kick (F1 Ballot!)'],['flashbang','CS2 Flashbang + Tinnitus Ring'],['defuse','CS2 Defuse Kit + Chime'],['awp','CS2 AWP Boom + Bolt Cycle'],['zeus','CS2 Zeus x27 Zap'],['roundloss','CS2 Round-Loss Brass'],['c4','CS2 C4 Fast-Beep + Boom'],['hev','Source HEV Death Flatline'],['dink','CS2 Headshot Double-Dink'],['dc','Fake Disconnect Tone'],['join','Fake Discord Voice Join'],['leave','Fake Discord Voice Leave'],['boom','Sub Bass Vine Boom'],['knock','Muffled Room Door Knock'],['airhorn','Triple Airhorn'],['beep','1kHz Censor Beep'],['scratch','Vinyl Scratch']];
   else if (act === 'character' || act === 'roast') opts = [['random','Random Deadpan Voice'],['glados','GLaDOS (Portal 2)'],['price','Captain Price (CoD)'],['chief','Master Chief (Halo)'],['ghost','Ghost (CoD)'],['arthur','Arthur Morgan (RDR2)'],['kratos','Kratos (God of War)']];
   else if (act === 'echo') opts = [['mocking','Mocking SpongeBob Wobble'],['reverbslam','Last-Word Reverb Slam'],['talkboy','Talkboy Slow-Mo (0.72x)'],['chipmunk','Helium Chipmunk'],['deepfried','Deep-Fried Overdrive'],['dying','Dying Battery Slowdown']];
   else if (act === 'sound') opts = cachedSoundsList.map(s => [s.file, s.label]);
@@ -3541,7 +3823,7 @@ function renderPhrases(phrases, force) {
     if (lastPhraseSig !== 'EMPTY') { lastPhraseSig = 'EMPTY'; grid.innerHTML = '<div class="empty-state">Listening to Discord voice channel — spoken phrases will appear here automatically.</div>'; }
     return;
   }
-  const sig = phrases.map(p => p.id + ':' + (p.text || '')).join('|');
+  const sig = phrases.map(p => p.id + ':' + (p.text || '') + ':' + (p.speakerLabel || '')).join('|');
   if (sig === lastPhraseSig) {
     for (const p of phrases) {
       const el = grid.querySelector(`.phrase-card[data-pid="${p.id}"] .phrase-time`);
@@ -3560,9 +3842,15 @@ function renderPhrases(phrases, force) {
     const meta = document.createElement('div'); meta.className = 'phrase-meta';
     const tEl = document.createElement('span'); tEl.className = 'phrase-time'; tEl.textContent = agoTxt;
     const whoEl = document.createElement('span');
-    whoEl.className = 'spk-badge ' + (isYou ? 'spk-c3' : 'spk-c0');
-    whoEl.style.cursor = 'default';
-    whoEl.textContent = isYou ? 'YOU' : 'DISCORD';
+    const spkColor = (typeof p.speakerColor === 'number') ? (p.speakerColor % 6) : (isYou ? 3 : 0);
+    whoEl.className = 'spk-badge spk-c' + spkColor;
+    whoEl.textContent = p.speakerLabel ? p.speakerLabel : (isYou ? 'YOU' : 'DISCORD');
+    if (p.speakerId) {
+      whoEl.title = 'Click to rename this homie';
+      whoEl.addEventListener('click', () => promptRenameSpeaker(p.speakerId, whoEl.textContent));
+    } else {
+      whoEl.style.cursor = 'default';
+    }
     const durEl = document.createElement('span'); durEl.className = 'phrase-dur'; durEl.textContent = p.durSec.toFixed(1) + 's';
     meta.append(tEl, whoEl, durEl);
     card.appendChild(meta);
@@ -3661,6 +3949,7 @@ function applyStatus(s) {
 
   if (s.voiceSourceMode) syncVoiceSourceUI(s.voiceSourceMode);
   if (typeof s.autoCs2Chat === 'boolean') syncCs2ChatUI(s.autoCs2Chat, s.cs2ChatChannel, s.cs2ChatStyle, s);
+  if (s.vault) syncVaultStatsUI(s.vault, typeof s.vaultAutoArchive === 'boolean' ? s.vaultAutoArchive : undefined);
   if (s.autoEchoMode) {
     autoEchoMode = s.autoEchoMode;
     document.querySelectorAll('#echoModeSeg button[data-emode]').forEach(b => b.className = (b.dataset.emode === autoEchoMode ? 'active-accent' : ''));
@@ -3675,6 +3964,7 @@ function applyStatus(s) {
   // Update real-time streaming caption tickers on both Auto-Clips and Live Replay
   const liveTxt = (s.liveCaption || '').trim();
   const liveIsYou = (s.liveCaptionOrigin === 'mic');
+  const liveSpkLbl = (s.liveCaptionSpeaker || '').trim();
   if (liveTxt) latestLiveCaption = liveTxt;
   const speaking = !!s.liveSpeaking;
   const msTxt = (s.liveCaptionMs && s.liveCaptionMs > 0) ? (s.liveCaptionMs + 'ms') : '';
@@ -3684,7 +3974,7 @@ function applyStatus(s) {
     const msEl = document.getElementById('liveMs' + suffix);
     const origEl = document.getElementById('liveOrigin' + suffix);
     if (box) box.classList.toggle('speaking', speaking);
-    if (origEl) origEl.textContent = liveTxt ? (liveIsYou ? 'LIVE • YOU' : 'LIVE • DISCORD') : 'LIVE';
+    if (origEl) origEl.textContent = liveTxt ? ('LIVE • ' + (liveSpkLbl ? liveSpkLbl.toUpperCase() : (liveIsYou ? 'YOU' : 'DISCORD'))) : 'LIVE';
     if (txtEl) {
       if (liveTxt) { txtEl.textContent = `"${liveTxt}"`; txtEl.classList.remove('idle'); }
       else { txtEl.textContent = 'Listening to Discord & your mic in real time…'; txtEl.classList.add('idle'); }

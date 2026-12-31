@@ -322,6 +322,11 @@ namespace DiscordTalkboy
         private bool _vadWasTalking = false;
         private int _rogerPos = -1;
         private readonly float[] _rogerClip;
+        private int _metaChimePos = -1;
+        private int _metaShutterPos = -1;
+        private int _metaWakeCooldown = 0;
+        private readonly float[] _metaChimeClip;
+        private readonly float[] _metaShutterClip;
 
         private readonly float[] _lagGrain = new float[2400];
         private int _lagWrite = 0, _lagRead = 0, _lagState = 0, _lagSamplesLeft = 0;
@@ -357,6 +362,8 @@ namespace DiscordTalkboy
             _cap = 48000 * 2 / 4;
             _ring = new float[_cap];
             _rogerClip = TalkboySynth.GenRadioRoger();
+            _metaChimeClip = StudioMemeEdits.GenMetaGlassesChime();
+            _metaShutterClip = StudioMemeEdits.GenMetaShutter();
         }
 
         public void SetPunctuationClip(string mode, float[] stereoClip)
@@ -380,6 +387,7 @@ namespace DiscordTalkboy
             _bassState = 0f;
             _decimCounter = 0; _decimHold = 0f;
             _vadEnv = 0f; _vadTalkSamples = 0; _vadQuietSamples = 0; _vadWasTalking = false; _rogerPos = -1;
+            _metaChimePos = -1; _metaShutterPos = -1; _metaWakeCooldown = 0;
             _lagState = 0; _lagSamplesLeft = 0;
             _tvSpeechPassLeft = 22000; _tvConsonantLeadLeft = 0; _tvBleepLeft = 0; _tvBleepMix = 0f;
             _auxState = 0; _auxSamplesLeft = 0;
@@ -537,6 +545,47 @@ namespace DiscordTalkboy
                     if (_rogerPos >= _rogerClip.Length) _rogerPos = -1;
                 }
                 outVal = Math.Max(-0.95f, Math.Min(0.95f, sat));
+            }
+            else if (fx == "metaglasses")
+            {
+                // Ray-Ban Meta Smart Glasses POV open-ear temple mic EQ + auto Wake Chime + POV Shutter Click!
+                float bp = BandpassRadio(mono);
+                float pov = (float)Math.Tanh((mono * 0.45f + bp * 1.35f) * 2.1f) * 0.86f;
+                float mag = Math.Abs(mono);
+                _vadEnv = (mag > _vadEnv) ? (_vadEnv * 0.88f + mag * 0.12f) : (_vadEnv * 0.9985f + mag * 0.0015f);
+                if (_metaWakeCooldown > 0) _metaWakeCooldown--;
+                if (_vadEnv > 0.017f)
+                {
+                    if (!_vadWasTalking && _vadQuietSamples > 48000 && _metaWakeCooldown <= 0 && _metaChimePos < 0)
+                    {
+                        _metaChimePos = 0;
+                        _metaWakeCooldown = 48000 * 6;
+                    }
+                    _vadTalkSamples++;
+                    _vadQuietSamples = 0;
+                    if (_vadTalkSamples > 12000) _vadWasTalking = true;
+                }
+                else
+                {
+                    _vadQuietSamples++;
+                    if (_vadWasTalking && _vadQuietSamples > 18000)
+                    {
+                        _vadWasTalking = false; _vadTalkSamples = 0; _metaShutterPos = 0;
+                    }
+                }
+                if (_metaChimePos >= 0 && _metaChimePos < _metaChimeClip.Length)
+                {
+                    pov += _metaChimeClip[_metaChimePos] * 0.55f;
+                    _metaChimePos += 2;
+                    if (_metaChimePos >= _metaChimeClip.Length) _metaChimePos = -1;
+                }
+                if (_metaShutterPos >= 0 && _metaShutterPos < _metaShutterClip.Length)
+                {
+                    pov += _metaShutterClip[_metaShutterPos] * 0.65f;
+                    _metaShutterPos += 2;
+                    if (_metaShutterPos >= _metaShutterClip.Length) _metaShutterPos = -1;
+                }
+                outVal = Math.Max(-0.95f, Math.Min(0.95f, pov));
             }
             else if (fx == "xbox360")
             {

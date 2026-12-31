@@ -45,6 +45,9 @@ namespace DiscordTalkboy
             if (k == "awp") return GameAudioStings.GenCs2AwpShot();
             if (k == "zeus") return GameAudioStings.GenCs2ZeusZap();
             if (k == "roundloss" || k == "loss") return GameAudioStings.GenCs2RoundLoss();
+            if (k == "metachime") return StudioMemeEdits.GenMetaGlassesChime();
+            if (k == "metashutter") return StudioMemeEdits.GenMetaShutter();
+            if (k == "phonkdrop" || k == "slop") return StudioMemeEdits.GenPhonkSlopDrop(1.95);
             if (k == "bell") return GameAudioStings.GenSoulsYouDiedBell();
             if (k == "shield") return GameAudioStings.GenHaloShieldBreak();
             return GenCensorBeep(0.55);

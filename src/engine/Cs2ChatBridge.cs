@@ -446,6 +446,15 @@ namespace DiscordTalkboy
                     ? string.Format("[4K] {0}: '{1}'", spk, clean)
                     : string.Format("[CAUGHT IN 4K] '{0}'", clean);
             }
+            if (st == "metaglasses" || st == "slop")
+            {
+                string who = hasCustomName ? spk : "bro";
+                int pick = Math.Abs(clean.GetHashCode()) % 4;
+                if (pick == 0) return string.Format("POV: [Meta Glasses] {0}: '{1}' (CLIPPED IN 4K)", who, clean);
+                if (pick == 1) return string.Format("HEY META CLIP THAT -> {0}: '{1}' [POV]", who, clean);
+                if (pick == 2) return string.Format("[RAY-BAN META POV] '{0}' - {1} (VIRAL)", clean, who);
+                return string.Format("POV: my Meta Glasses just caught {0} yelling '{1}'", who, clean);
+            }
             return hasCustomName
                 ? string.Format("[Discord] {0}: '{1}'", spk, clean)
                 : string.Format("[Discord]: '{0}'", clean);

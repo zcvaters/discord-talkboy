@@ -207,9 +207,9 @@ namespace DiscordTalkboy
                 }
 
                 // Short clips (<1.75s) have higher single-phrase variance, so attach them to existing squad anchors more readily;
-                // cap active Discord teammate profiles at 5 ("You" + Homie #1..#5)!
-                float joinThresh = (durSec < 1.75 && discordSpeakerCount > 0) ? 0.26f : 0.40f;
-                bool matchExisting = (bestSpk != null && (bestSim >= joinThresh || (discordSpeakerCount >= 5 && bestSim >= 0.16f)));
+                // cap active Discord teammate profiles at 5 ("You" + 5 teammates) so laughs/screams never spawn ghost Homie #6..#10!
+                float joinThresh = (durSec < 1.75 && discordSpeakerCount > 0) ? 0.26f : 0.36f;
+                bool matchExisting = (bestSpk != null && (bestSim >= joinThresh || (discordSpeakerCount >= 4 && bestSim >= 0.22f) || (discordSpeakerCount >= 5 && bestSim >= 0.10f)));
 
                 if (matchExisting)
                 {
@@ -223,18 +223,21 @@ namespace DiscordTalkboy
                     if (laughProb >= 0.09) bestSpk.LaughCount++;
                     if (tiltScore >= 66) bestSpk.TiltCount++;
                     _clipToSpeaker[fileName] = bestSpk.Id;
+                    MergeDriftedUnnamedLocked(0.50f);
                     SaveLocked();
-                    return bestSpk.Id;
+                    return _clipToSpeaker.ContainsKey(fileName) ? _clipToSpeaker[fileName] : bestSpk.Id;
                 }
                 else
                 {
-                    int num = discordSpeakerCount + 1;
-                    string id = "spk_" + num.ToString(CultureInfo.InvariantCulture);
+                    int nextNum = 1;
+                    while (_speakers.Any(s => string.Equals(s.Id, "spk_" + nextNum.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)))
+                        nextNum++;
+                    string id = "spk_" + nextNum.ToString(CultureInfo.InvariantCulture);
                     var created = new SquadSpeakerProfile
                     {
                         Id = id,
-                        Label = "Homie #" + num.ToString(CultureInfo.InvariantCulture),
-                        ColorIdx = (num - 1) % 6,
+                        Label = "Homie #" + nextNum.ToString(CultureInfo.InvariantCulture),
+                        ColorIdx = (nextNum - 1) % 6,
                         Centroid = (float[])emb.Clone(),
                         ClipCount = 1,
                         LaughCount = (laughProb >= 0.09) ? 1 : 0,
@@ -274,6 +277,168 @@ namespace DiscordTalkboy
                 _clipToTilt.Clear();
                 SaveLocked();
                 return GetSnapshot();
+            }
+        }
+
+        private static bool IsDefaultHomieLabel(string lbl)
+        {
+            if (string.IsNullOrWhiteSpace(lbl)) return true;
+            return lbl.Trim().StartsWith("Homie #", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public bool MergeSpeakers(string fromId, string intoId, out List<string> movedFiles)
+        {
+            movedFiles = new List<string>();
+            if (string.IsNullOrEmpty(fromId) || string.IsNullOrEmpty(intoId)) return false;
+            if (string.Equals(fromId, intoId, StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.Equals(fromId, "spk_self", StringComparison.OrdinalIgnoreCase)) return false;
+
+            lock (_lock)
+            {
+                var src = _speakers.FirstOrDefault(x => string.Equals(x.Id, fromId, StringComparison.OrdinalIgnoreCase));
+                var dst = _speakers.FirstOrDefault(x => string.Equals(x.Id, intoId, StringComparison.OrdinalIgnoreCase));
+                if (src == null || dst == null) return false;
+
+                MergeSpeakerPairLocked(src, dst, movedFiles);
+                SaveLocked();
+                return true;
+            }
+        }
+
+        private void MergeSpeakerPairLocked(SquadSpeakerProfile src, SquadSpeakerProfile dst, List<string> movedFiles)
+        {
+            if (src.Centroid != null && dst.Centroid != null && src.Centroid.Length == dst.Centroid.Length)
+            {
+                int wSrc = Math.Max(1, src.ClipCount);
+                int wDst = Math.Max(1, dst.ClipCount);
+                for (int i = 0; i < dst.Centroid.Length; i++)
+                    dst.Centroid[i] = dst.Centroid[i] * wDst + src.Centroid[i] * wSrc;
+                NormalizeInPlace(dst.Centroid);
+            }
+            else if (dst.Centroid == null && src.Centroid != null)
+            {
+                dst.Centroid = (float[])src.Centroid.Clone();
+            }
+
+            // Preserve a custom user name if src was named and dst still had default "Homie #N"
+            if (IsDefaultHomieLabel(dst.Label) && !IsDefaultHomieLabel(src.Label))
+                dst.Label = src.Label;
+
+            dst.ClipCount += src.ClipCount;
+            dst.LaughCount += src.LaughCount;
+            dst.TiltCount += src.TiltCount;
+
+            var keys = _clipToSpeaker.Keys.ToList();
+            foreach (var k in keys)
+            {
+                if (string.Equals(_clipToSpeaker[k], src.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    _clipToSpeaker[k] = dst.Id;
+                    if (movedFiles != null) movedFiles.Add(k);
+                }
+            }
+            _speakers.Remove(src);
+        }
+
+        private int MergeDriftedUnnamedLocked(float mergeThreshold)
+        {
+            int mergedCount = 0;
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                SquadSpeakerProfile bestA = null, bestB = null;
+                float bestSim = mergeThreshold;
+
+                for (int i = 0; i < _speakers.Count; i++)
+                {
+                    var a = _speakers[i];
+                    if (string.Equals(a.Id, "spk_self", StringComparison.OrdinalIgnoreCase) || a.Centroid == null) continue;
+                    for (int j = i + 1; j < _speakers.Count; j++)
+                    {
+                        var b = _speakers[j];
+                        if (string.Equals(b.Id, "spk_self", StringComparison.OrdinalIgnoreCase) || b.Centroid == null) continue;
+                        // Never auto-merge two profiles that BOTH have distinct user-chosen names!
+                        if (!IsDefaultHomieLabel(a.Label) && !IsDefaultHomieLabel(b.Label) &&
+                            !string.Equals(a.Label, b.Label, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (a.Centroid.Length != b.Centroid.Length) continue;
+                        float sim = Cosine(a.Centroid, b.Centroid);
+                        if (sim >= bestSim) { bestSim = sim; bestA = a; bestB = b; }
+                    }
+                }
+
+                if (bestA != null && bestB != null)
+                {
+                    // Merge into whichever has a custom name or more clips
+                    bool bWins = (!IsDefaultHomieLabel(bestB.Label) && IsDefaultHomieLabel(bestA.Label)) ||
+                                 (IsDefaultHomieLabel(bestA.Label) == IsDefaultHomieLabel(bestB.Label) && bestB.ClipCount > bestA.ClipCount);
+                    var dst = bWins ? bestB : bestA;
+                    var src = bWins ? bestA : bestB;
+                    MergeSpeakerPairLocked(src, dst, null);
+                    mergedCount++;
+                    changed = true;
+                }
+            }
+            return mergedCount;
+        }
+
+        // Agglomeratively merges drifted duplicate Homie profiles (>= mergeThreshold), drops 0-clip ghost profiles,
+        // and syncs ClipCount to actual live files on disk!
+        public Dictionary<string, object> ConsolidateAndPrune(HashSet<string> liveFiles, float mergeThreshold, out Dictionary<string, string> finalFileMap)
+        {
+            finalFileMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            int merged = 0;
+            int pruned = 0;
+            lock (_lock)
+            {
+                merged = MergeDriftedUnnamedLocked(mergeThreshold);
+
+                if (liveFiles != null)
+                {
+                    // Remove dead clip assignments that no longer exist in Auto-Clips or Word Vault
+                    var staleKeys = _clipToSpeaker.Keys.Where(k => !liveFiles.Contains(k)).ToList();
+                    foreach (var k in staleKeys)
+                    {
+                        _clipToSpeaker.Remove(k);
+                        _clipToVibeTag.Remove(k);
+                        _clipToTilt.Remove(k);
+                    }
+
+                    // Recalculate true active clip counts per speaker
+                    var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var kv in _clipToSpeaker)
+                    {
+                        counts[kv.Value] = (counts.ContainsKey(kv.Value) ? counts[kv.Value] : 0) + 1;
+                    }
+                    for (int i = _speakers.Count - 1; i >= 0; i--)
+                    {
+                        var sp = _speakers[i];
+                        int realCount = counts.ContainsKey(sp.Id) ? counts[sp.Id] : 0;
+                        sp.ClipCount = realCount;
+                        // Drop unnamed 0-clip ghost profiles (keep spk_self and any custom-named speaker!)
+                        if (realCount == 0 && !string.Equals(sp.Id, "spk_self", StringComparison.OrdinalIgnoreCase) && IsDefaultHomieLabel(sp.Label))
+                        {
+                            _speakers.RemoveAt(i);
+                            pruned++;
+                        }
+                    }
+
+                    // Clean sequential re-labeling for remaining unnamed Homie #1..N so there are no weird gaps like Homie #2, #6!
+                    int hIdx = 1;
+                    foreach (var sp in _speakers.Where(s => !string.Equals(s.Id, "spk_self", StringComparison.OrdinalIgnoreCase) && IsDefaultHomieLabel(s.Label)).OrderByDescending(s => s.ClipCount))
+                    {
+                        sp.Label = "Homie #" + hIdx.ToString(CultureInfo.InvariantCulture);
+                        hIdx++;
+                    }
+                }
+
+                foreach (var kv in _clipToSpeaker) finalFileMap[kv.Key] = kv.Value;
+                SaveLocked();
+                var snap = GetSnapshot();
+                snap["merged"] = merged;
+                snap["pruned"] = pruned;
+                return snap;
             }
         }
 
@@ -480,7 +645,22 @@ namespace DiscordTalkboy
 
         private static readonly HashSet<string> PlaceNouns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "gym", "smoke", "car", "gta", "bed", "room", "site", "bathroom", "shower"
+            "gym", "smoke", "car", "gta", "bed", "room", "site", "bathroom", "shower", "mid", "banana", "palace", "heaven", "apps"
+        };
+
+        private static readonly HashSet<string> CsMapNouns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "mirage", "inferno", "nuke", "dust", "anubis", "ancient", "vertigo", "overpass", "train", "mid", "banana", "palace", "heaven", "apps"
+        };
+
+        private static readonly HashSet<string> CsWeaponNouns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "awp", "deagle", "ak", "m4", "zeus", "knife", "flash", "smoke", "molly", "bomb", "kit", "shotgun", "pistol"
+        };
+
+        private static readonly HashSet<string> CsSiteNouns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "a", "b", "mid", "ramp", "site"
         };
 
         private static readonly HashSet<string> FunnyAdjectives = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -518,7 +698,21 @@ namespace DiscordTalkboy
             new string[] { "selfown", "yeah", "i", "blew", "the", "attack" },
             new string[] { "selfown", "oh", "my", "god", "i", "look", "so", "@ADJ" },
             new string[] { "selfown", "no", "way", "i'm", "blind" },
-            new string[] { "selfown", "fuck", "i", "blew", "it" }
+            new string[] { "selfown", "fuck", "i", "blew", "it" },
+
+            // CS2-Native Out-of-Context Receipts
+            new string[] { "sus", "i", "blew", "the", "@CSWEAPON" },
+            new string[] { "sus", "i", "fucked", "my", "@CSWEAPON" },
+            new string[] { "sus", "hit", "my", "@ADJ", "@CSWEAPON" },
+            new string[] { "sus", "drop", "me", "the", "@CSWEAPON" },
+            new string[] { "sus", "rush", "@CSSITE", "with", "my", "@BODY" },
+            new string[] { "sus", "he's", "@ADJ", "in", "@CSMAP" },
+            new string[] { "selfown", "i", "whiffed", "the", "@CSWEAPON" },
+            new string[] { "selfown", "i'm", "blind", "in", "@CSMAP" },
+            new string[] { "selfown", "i", "missed", "with", "the", "@CSWEAPON" },
+            new string[] { "selfown", "no", "kit", "i", "blew", "it" },
+            new string[] { "selfown", "why", "did", "i", "peek", "@CSMAP" },
+            new string[] { "selfown", "stop", "baiting", "me", "@PERSON" }
         };
 
         public static Dictionary<string, object> MineReceipts(
@@ -532,13 +726,37 @@ namespace DiscordTalkboy
             var detectedBodies = new List<string>();
             var detectedPlaces = new List<string>();
             var detectedAdjs = new List<string>();
+            var detectedCsMaps = new List<string>();
+            var detectedCsWeapons = new List<string>();
+            var detectedCsSites = new List<string>();
 
             var commonCapWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "i", "i'm", "it's", "it", "the", "and", "but", "what", "what's", "who's", "yeah", "no", "oh",
                 "fuck", "fuck's", "damn", "dude", "bro", "like", "do", "did", "is", "that's", "you", "stupid", "shut", "gta", "dj",
-                "just", "can", "are", "was", "were", "how", "why", "when", "where", "who", "this", "that", "all", "not", "so", "on", "in", "to", "my", "we", "he", "she", "they"
+                "just", "can", "are", "was", "were", "how", "why", "when", "where", "who", "this", "that", "all", "not", "so", "on", "in", "to", "my", "we", "he", "she", "they",
+                "come", "coming", "let", "let's", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+                "holy", "god", "man", "wait", "stop", "rush", "flash", "smoke", "bomb", "plant", "defuse", "save", "drop", "nice", "good", "bad", "lag", "lagged", "whoever", "couldn't", "could", "would", "should", "maybe", "really", "actually", "literally", "because"
             };
+
+            // Add real custom squad speaker names first!
+            if (registry != null)
+            {
+                var snap = registry.GetSnapshot();
+                var spList = snap.ContainsKey("speakers") ? (snap["speakers"] as List<Dictionary<string, object>>) : null;
+                if (spList != null)
+                {
+                    foreach (var sp in spList)
+                    {
+                        string lbl = sp.ContainsKey("label") ? Convert.ToString(sp["label"]).Trim() : "";
+                        string clLbl = DirtyBleepSelector.CleanAlphaWord(lbl);
+                        if (!string.IsNullOrEmpty(clLbl) && !lbl.StartsWith("Homie #", StringComparison.OrdinalIgnoreCase) && !string.Equals(clLbl, "you", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!detectedPersons.Contains(clLbl)) detectedPersons.Add(clLbl);
+                        }
+                    }
+                }
+            }
 
             foreach (var clip in analyzedClips)
             {
@@ -579,7 +797,13 @@ namespace DiscordTalkboy
                     if (BodyOrThingNouns.Contains(clean) && !detectedBodies.Contains(clean)) detectedBodies.Add(clean);
                     if (PlaceNouns.Contains(clean) && !detectedPlaces.Contains(clean)) detectedPlaces.Add(clean);
                     if (FunnyAdjectives.Contains(clean) && !detectedAdjs.Contains(clean)) detectedAdjs.Add(clean);
-                    if (rawW.Length >= 3 && char.IsUpper(rawW[0]) && !commonCapWords.Contains(clean) && !detectedPersons.Contains(clean))
+                    if (CsMapNouns.Contains(clean) && !detectedCsMaps.Contains(clean)) detectedCsMaps.Add(clean);
+                    if (CsWeaponNouns.Contains(clean) && !detectedCsWeapons.Contains(clean)) detectedCsWeapons.Add(clean);
+                    if (CsSiteNouns.Contains(clean) && !detectedCsSites.Contains(clean)) detectedCsSites.Add(clean);
+                    // ONLY detect proper-name @PERSON from MID-SENTENCE capitalized words (never sentence-initial words like "Come"!)
+                    string prevRaw = (i > 0) ? Convert.ToString(words[i - 1]["word"]) : ".";
+                    bool prevEndedSentence = string.IsNullOrEmpty(prevRaw) || prevRaw.EndsWith(".") || prevRaw.EndsWith("?") || prevRaw.EndsWith("!");
+                    if (i > 0 && !prevEndedSentence && rawW.Length >= 3 && char.IsUpper(rawW[0]) && !commonCapWords.Contains(clean) && !detectedPersons.Contains(clean))
                         detectedPersons.Add(clean);
                 }
             }
@@ -601,7 +825,7 @@ namespace DiscordTalkboy
                     string bpCat = bp[0];
                     if (cat != "all" && cat != bpCat) continue;
 
-                    var expandedVariants = ExpandBlueprintSlots(bp, detectedPersons, detectedAdjs, detectedBodies, detectedPlaces);
+                    var expandedVariants = ExpandBlueprintSlots(bp, detectedPersons, detectedAdjs, detectedBodies, detectedPlaces, detectedCsMaps, detectedCsWeapons, detectedCsSites);
                     Dictionary<string, object> bestForBp = null;
                     int bestBpScore = -1;
 
@@ -691,7 +915,15 @@ namespace DiscordTalkboy
             return res;
         }
 
-        private static List<string[]> ExpandBlueprintSlots(string[] bp, List<string> persons, List<string> adjs, List<string> bodies, List<string> places)
+        private static List<string[]> ExpandBlueprintSlots(
+            string[] bp,
+            List<string> persons,
+            List<string> adjs,
+            List<string> bodies,
+            List<string> places,
+            List<string> csMaps,
+            List<string> csWeapons,
+            List<string> csSites)
         {
             var results = new List<string[]>();
             var baseToks = new string[bp.Length - 1];
@@ -706,6 +938,9 @@ namespace DiscordTalkboy
                 else if (slot == "@ADJ") choices = adjs.Take(4).ToList();
                 else if (slot == "@BODY") choices = bodies.Take(4).ToList();
                 else if (slot == "@PLACE") choices = places.Take(3).ToList();
+                else if (slot == "@CSMAP") choices = csMaps.Take(4).ToList();
+                else if (slot == "@CSWEAPON") choices = csWeapons.Take(4).ToList();
+                else if (slot == "@CSSITE") choices = csSites.Take(3).ToList();
 
                 if (choices != null)
                 {
@@ -807,7 +1042,12 @@ namespace DiscordTalkboy
             var coalesced = ContiguousPhraseCoalescer.Coalesce(rawArr);
             if (usedFiles.Count < 2 && coalesced.Count < 2) return null;
 
+            // STRICT SAME-SPEAKER LOCK & ANTI-RANSOM-NOTE GUARD:
+            // Never combine 2-4 different people's voices inside one sentence (sounds horrible!),
+            // and never emit choppy >2-splice Frankenstein word salads!
+            if (usedSpeakers.Count != 1) return null;
             int splices = Math.Max(1, coalesced.Count - 1);
+            if (splices > 2) return null;
             int savedSplices = tokens.Length - coalesced.Count;
             int comedyScore = 62 + Math.Min(22, savedSplices * 7) - Math.Max(0, (splices - 2) * 3);
             if (usedSpeakers.Count == 1) comedyScore += 13;
@@ -918,8 +1158,11 @@ namespace DiscordTalkboy
                     if (opFile == clFile) continue;
 
                     string clSpk = Convert.ToString(cl["speakerId"]);
-                    bool sameSpk = (!string.IsNullOrEmpty(opSpk) && opSpk == clSpk);
-                    int sc = 82 + (sameSpk ? 14 : 0);
+                    // STRICT SAME-SPEAKER LOCK: never glue Homie A's opener onto Homie B's closer!
+                    if (string.IsNullOrEmpty(opSpk) || string.IsNullOrEmpty(clSpk) || !string.Equals(opSpk, clSpk, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    bool sameSpk = true;
+                    int sc = 88 + 10;
 
                     var p1 = new Dictionary<string, object>
                     {
@@ -960,67 +1203,115 @@ namespace DiscordTalkboy
             var outList = new List<Dictionary<string, object>>();
             if (registry == null) return outList;
 
-            var jabs = new List<Dictionary<string, object>>();
-            var snaps = new List<Dictionary<string, object>>();
+            var setups = new List<Dictionary<string, object>>();
+            var replies = new List<Dictionary<string, object>>();
 
             foreach (var clip in analyzedClips)
             {
                 string file = clip.ContainsKey("file") ? Convert.ToString(clip["file"]) : "";
-                string spkId = registry.GetClipSpeakerId(file);
+                string spkId = clip.ContainsKey("speakerId") && !string.IsNullOrEmpty(Convert.ToString(clip["speakerId"]))
+                    ? Convert.ToString(clip["speakerId"])
+                    : registry.GetClipSpeakerId(file);
                 if (string.IsNullOrEmpty(spkId)) continue;
-                string txt = clip.ContainsKey("text") ? Convert.ToString(clip["text"]) : "";
+                string txt = (clip.ContainsKey("text") ? Convert.ToString(clip["text"]) : "").Trim();
                 double dur = clip.ContainsKey("durSec") ? Convert.ToDouble(clip["durSec"], CultureInfo.InvariantCulture) : 0.0;
-                if (dur < 0.7 || dur > 4.6 || string.IsNullOrWhiteSpace(txt)) continue;
+                if (dur < 0.65 || dur > 4.8 || string.IsNullOrWhiteSpace(txt) || txt.Length < 4) continue;
 
                 string low = txt.ToLowerInvariant();
-                if (low.Contains("?") || low.Contains("low") || low.Contains("blind") || low.Contains("crazy"))
-                    jabs.Add(clip);
-                if (low.Contains("shut") || low.Contains("what the fuck") || low.Contains("no,") || low.Contains("blew it"))
-                    snaps.Add(clip);
+                bool isQuestion = low.Contains("?") || low.StartsWith("did ") || low.StartsWith("who") || low.StartsWith("why ") || low.StartsWith("what ") || low.StartsWith("where ");
+                bool isSetupClaim = isQuestion || low.Contains("ranked") || low.Contains("blind") || low.Contains("ladder") || low.Contains("molly") ||
+                                    low.Contains("soundboard") || low.Contains("crazy") || low.Contains("flash") || low.Contains("smoke") ||
+                                    low.Contains("lag") || low.Contains("low") || low.Contains("one hp") || txt.Split(' ').Length >= 4;
+                bool isPunchReply = low.Contains("shut") || low.Contains("fuck") || low.Contains("holy shit") || low.Contains("not sure") ||
+                                    low.Contains("what?") || low.Contains("crazy") || low.Contains("no way") || low.Contains("no shot") ||
+                                    low.Contains("blew it") || low.Contains("my god") || low.Contains("let's go") || low.Contains("yeah") ||
+                                    low.Contains("bro") || low.Contains("no,") || low.Contains("trolling");
+
+                if (isSetupClaim) setups.Add(clip);
+                if (isPunchReply) replies.Add(clip);
             }
 
-            var usedSnaps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var j in jabs)
+            var usedReplies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var usedSetups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // Rank pairs: Question -> Deadpan/Shock reply scores highest (sounds 100% like a real Discord conversation!)
+            var scoredPairs = new List<KeyValuePair<int, Dictionary<string, object>>>();
+            foreach (var j in setups)
             {
                 string jf = Convert.ToString(j["file"]);
-                string jSpk = registry.GetClipSpeakerId(jf);
+                string jSpk = j.ContainsKey("speakerId") && !string.IsNullOrEmpty(Convert.ToString(j["speakerId"]))
+                    ? Convert.ToString(j["speakerId"]) : registry.GetClipSpeakerId(jf);
+                string jTxt = Convert.ToString(j["text"]).Trim();
+                string jLow = jTxt.ToLowerInvariant();
                 double jDur = Convert.ToDouble(j["durSec"], CultureInfo.InvariantCulture);
 
-                foreach (var s in snaps)
+                foreach (var s in replies)
                 {
                     string sf = Convert.ToString(s["file"]);
-                    if (usedSnaps.Contains(sf)) continue;
-                    string sSpk = registry.GetClipSpeakerId(sf);
-                    if (jf == sf || jSpk == sSpk) continue;
+                    string sSpk = s.ContainsKey("speakerId") && !string.IsNullOrEmpty(Convert.ToString(s["speakerId"]))
+                        ? Convert.ToString(s["speakerId"]) : registry.GetClipSpeakerId(sf);
+                    if (string.Equals(jf, sf, StringComparison.OrdinalIgnoreCase) || string.Equals(jSpk, sSpk, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string sTxt = Convert.ToString(s["text"]).Trim();
+                    string sLow = sTxt.ToLowerInvariant();
                     double sDur = Convert.ToDouble(s["durSec"], CultureInfo.InvariantCulture);
+
+                    int sc = 80;
+                    if (jLow.Contains("?") && (sLow.Contains("not sure") || sLow.Contains("fuck") || sLow.Contains("what?") || sLow.Contains("crazy") || sLow.Contains("yeah")))
+                        sc += 16;
+                    else if (jLow.Contains("crazy") && sLow.Contains("crazy"))
+                        sc += 14;
+                    else if ((jLow.Contains("ranked") || jLow.Contains("molly") || jLow.Contains("soundboard")) && (sLow.Contains("fuck") || sLow.Contains("holy shit") || sLow.Contains("let's go")))
+                        sc += 13;
+                    else if (sLow.Contains("shut") || sLow.Contains("what the fuck") || sLow.Contains("holy shit"))
+                        sc += 10;
+                    if (sDur >= 0.7 && sDur <= 2.9) sc += 4;
 
                     string lblA = registry.GetSpeakerLabel(jSpk);
                     string lblB = registry.GetSpeakerLabel(sSpk);
+                    if (string.IsNullOrEmpty(lblA)) lblA = jSpk;
+                    if (string.IsNullOrEmpty(lblB)) lblB = sSpk;
 
                     var p1 = new Dictionary<string, object>
                     {
-                        { "source", "autoclip" }, { "file", jf }, { "word", Convert.ToString(j["text"]) },
+                        { "source", j.ContainsKey("source") ? j["source"] : "autoclip" }, { "file", jf }, { "word", jTxt },
                         { "start", 0.02 }, { "end", Math.Max(0.4, jDur - 0.02) }, { "fx", "normal" }
+                    };
+                    var pPause = new Dictionary<string, object>
+                    {
+                        { "source", "sfx" }, { "sfx", "pause" }, { "word", "[PAUSE]" }
                     };
                     var p2 = new Dictionary<string, object>
                     {
-                        { "source", "autoclip" }, { "file", sf }, { "word", Convert.ToString(s["text"]) },
+                        { "source", s.ContainsKey("source") ? s["source"] : "autoclip" }, { "file", sf }, { "word", sTxt },
                         { "start", 0.02 }, { "end", Math.Max(0.4, sDur - 0.02) }, { "fx", "normal" }
                     };
 
-                    outList.Add(new Dictionary<string, object>
+                    var item = new Dictionary<string, object>
                     {
                         { "category", "beef" },
-                        { "quote", string.Format("[{0}] \"{1}\"  ->  [{2}] \"{3}\"", lblA, j["text"], lblB, s["text"]) },
-                        { "speakerBadge", string.Format("Fake Squad Fight ({0} vs {1})", lblA, lblB) },
+                        { "quote", string.Format("[{0}] \"{1}\"  ->  [{2}] \"{3}\"", lblA, jTxt, lblB, sTxt) },
+                        { "speakerBadge", string.Format("Real-Voice Convo ({0} -> {1})", lblA, lblB) },
                         { "splices", 1 },
-                        { "score", 94 },
-                        { "pieces", new List<Dictionary<string, object>> { p1, p2 } }
-                    });
-                    usedSnaps.Add(sf);
-                    break;
+                        { "score", Math.Min(99, sc) },
+                        { "pieces", new List<Dictionary<string, object>> { p1, pPause, p2 } },
+                        { "_jf", jf }, { "_sf", sf }
+                    };
+                    scoredPairs.Add(new KeyValuePair<int, Dictionary<string, object>>(sc, item));
                 }
-                if (outList.Count >= 5) break;
+            }
+
+            scoredPairs.Sort(delegate(KeyValuePair<int, Dictionary<string, object>> a, KeyValuePair<int, Dictionary<string, object>> b) { return b.Key.CompareTo(a.Key); });
+            foreach (var kv in scoredPairs)
+            {
+                string jf = Convert.ToString(kv.Value["_jf"]);
+                string sf = Convert.ToString(kv.Value["_sf"]);
+                if (usedSetups.Contains(jf) || usedReplies.Contains(sf)) continue;
+                usedSetups.Add(jf); usedReplies.Add(sf);
+                kv.Value.Remove("_jf"); kv.Value.Remove("_sf");
+                outList.Add(kv.Value);
+                if (outList.Count >= 8) break;
             }
             return outList;
         }

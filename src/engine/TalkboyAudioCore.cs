@@ -30,9 +30,11 @@ namespace DiscordTalkboy
         public readonly bool NeuralTtsAvailable;
         public readonly ReactiveRuleStore Triggers;
         public readonly SquadSpeakerRegistry Speakers;
+        public readonly WordVaultStore Vault;
         public readonly Cs2ChatBridge Cs2Chat;
         public readonly Cs2GsiBridge Cs2Gsi;
         public readonly TalkboyAutoUpdater Updater;
+        public volatile bool VaultAutoArchive = true;
         private readonly object _backfillLock = new object();
         private readonly List<string> _recentClapbackFiles = new List<string>();
         private readonly object _clapbackLock = new object();
@@ -57,9 +59,10 @@ namespace DiscordTalkboy
         public volatile string AutoPunctuateMode = "off";
         public volatile string StealthGaslightMode = "off";
 
-        // Single-flight Parakeet TDT transcript + word-timestamp cache (prevents duplicate concurrent or second-pass STT calls!)
+        // Single-flight Parakeet TDT transcript + word-timestamp + live speaker cache
         private readonly Dictionary<string, string> _transcriptCache = new Dictionary<string, string>();
         private readonly Dictionary<string, List<Dictionary<string, object>>> _phraseWordsCache = new Dictionary<string, List<Dictionary<string, object>>>();
+        private readonly Dictionary<string, string> _phraseSpeakerCache = new Dictionary<string, string>();
         private readonly Dictionary<string, ManualResetEvent> _txInFlight = new Dictionary<string, ManualResetEvent>();
         private readonly object _txLock = new object();
         private long _lastUiForegroundPollTicks = 0;
@@ -78,6 +81,9 @@ namespace DiscordTalkboy
         private long _lastLiveEndFrame = 0;
         public volatile string LiveCaption = "";
         public volatile string LiveCaptionOrigin = "discord";
+        public volatile string LiveCaptionSpeakerId = "";
+        public volatile string LiveCaptionSpeaker = "";
+        public volatile int LiveCaptionSpeakerColor = 0;
         public volatile bool LiveSpeaking = false;
         public volatile int LiveCaptionMs = 0;
         private long _liveCaptionStartFrame = 0;
@@ -205,6 +211,7 @@ namespace DiscordTalkboy
             LoadSettings();
             Triggers = new ReactiveRuleStore(TriggersPath);
             Speakers = new SquadSpeakerRegistry(SpeakersPath);
+            Vault = new WordVaultStore(Path.Combine(SoundsDir, "wordvault"), Path.Combine(ProjectRoot, "config", "wordvault.json"));
             Cs2Chat = new Cs2ChatBridge();
             Cs2Chat.AutoSendCooldownSec = Cs2ChatCooldownSec;
             Cs2Gsi = new Cs2GsiBridge(Path.Combine(ProjectRoot, "config", "cs2_gsi_token.txt"));
@@ -225,7 +232,7 @@ namespace DiscordTalkboy
             RefreshAndStartAudio(false);
             _watchdogTimer = new System.Threading.Timer(WatchdogTick, null, 2500, 2500);
             _sttTimer = new System.Threading.Timer(SttFastTick, null, 600, 350);
-            ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(900); EnsureLocalAiDaemonRunning(); Thread.Sleep(1200); BackfillAutoClipSpeakers(false); });
+            ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(900); EnsureLocalAiDaemonRunning(); Thread.Sleep(1200); BackfillAutoClipSpeakers(false); BackfillAutoClipsIntoVault(); ConsolidateSpeakers(); });
         }
 
         private static string ResolveNodeExecutable()
@@ -328,7 +335,7 @@ namespace DiscordTalkboy
                 if (cfg.ContainsKey("autoEchoMode"))
                 {
                     string em = (Convert.ToString(cfg["autoEchoMode"]) ?? "smart").Trim().ToLowerInvariant();
-                    if (em == "smart" || em == "lore" || em == "cuts" || em == "slow") AutoEchoMode = em;
+                    if (em == "smart" || em == "lore" || em == "cs2" || em == "slop" || em == "cuts" || em == "slow") AutoEchoMode = em;
                 }
                 if (cfg.ContainsKey("voiceSourceMode"))
                 {
@@ -349,7 +356,7 @@ namespace DiscordTalkboy
                 if (cfg.ContainsKey("cs2ChatStyle"))
                 {
                     string cs = (Convert.ToString(cfg["cs2ChatStyle"]) ?? "discord").Trim().ToLowerInvariant();
-                    if (cs == "discord" || cs == "raw" || cs == "attribution" || cs == "radio" || cs == "caught") Cs2ChatStyle = cs;
+                    if (cs == "discord" || cs == "raw" || cs == "attribution" || cs == "radio" || cs == "caught" || cs == "metaglasses") Cs2ChatStyle = cs;
                 }
                 if (cfg.ContainsKey("cs2ChatIncludeSelf")) Cs2ChatIncludeSelf = Convert.ToBoolean(cfg["cs2ChatIncludeSelf"]);
                 if (cfg.ContainsKey("cs2ChatFilter")) Cs2ChatFilter = Convert.ToBoolean(cfg["cs2ChatFilter"]);
@@ -361,6 +368,7 @@ namespace DiscordTalkboy
                 }
                 if (cfg.ContainsKey("cs2GsiTrolls")) Cs2GsiTrolls = Convert.ToBoolean(cfg["cs2GsiTrolls"]);
                 if (cfg.ContainsKey("cs2GsiChat")) Cs2GsiChat = Convert.ToBoolean(cfg["cs2GsiChat"]);
+                if (cfg.ContainsKey("vaultAutoArchive")) VaultAutoArchive = Convert.ToBoolean(cfg["vaultAutoArchive"]);
                 if (cfg.ContainsKey("autoClipTriggers")) AutoClipTriggers = Convert.ToString(cfg["autoClipTriggers"]) ?? "";
 
                 if (cfg.ContainsKey("captureMode"))
@@ -418,6 +426,7 @@ namespace DiscordTalkboy
                     cfg["cs2ChatTiming"] = Cs2ChatTiming ?? "instant";
                     cfg["cs2GsiTrolls"] = Cs2GsiTrolls;
                     cfg["cs2GsiChat"] = Cs2GsiChat;
+                    cfg["vaultAutoArchive"] = VaultAutoArchive;
                     cfg["autoClipTriggers"] = AutoClipTriggers ?? "";
                     cfg["captureMode"] = CaptureMode;
                     cfg["voiceFocus"] = VoiceFocus;
@@ -801,10 +810,37 @@ namespace DiscordTalkboy
                 var tx = TranscribePhraseFrames(sf, ef, origin);
                 string quote = (tx != null && tx.ContainsKey("text")) ? Convert.ToString(tx["text"]).Trim() : "";
                 var cachedPhraseWords = (tx != null && tx.ContainsKey("words")) ? (tx["words"] as List<Dictionary<string, object>>) : null;
+
+                // Identify WHO spoke this phrase (ground-truth spk_self on mic, fast ~25ms WeSpeaker CAM++ on Discord!)
+                string phraseSpkId = isMic ? "spk_self" : "";
+                if (!isMic && Speakers != null && !string.IsNullOrWhiteSpace(quote) && dur >= 0.70)
+                {
+                    float[] spkBuf = ring.ReadFrameRange(sf, ef);
+                    if (spkBuf != null && spkBuf.Length >= 9600)
+                    {
+                        float[] tmpEmb; double tl, ts, tsg, tsn;
+                        if (AnalyzeAudioBufferNeural(spkBuf, out tmpEmb, out tl, out ts, out tsg, out tsn, false) && tmpEmb != null)
+                        {
+                            phraseSpkId = Speakers.IdentifyLiveEmbedding(tmpEmb, false);
+                        }
+                    }
+                }
+                if (!string.IsNullOrEmpty(phraseSpkId))
+                {
+                    lock (_txLock)
+                    {
+                        if (_phraseSpeakerCache.Count > 100) _phraseSpeakerCache.Clear();
+                        _phraseSpeakerCache[id] = phraseSpkId;
+                    }
+                }
+
                 if (idx == 0 && !string.IsNullOrWhiteSpace(quote))
                 {
                     LiveCaption = quote;
                     LiveCaptionOrigin = origin;
+                    LiveCaptionSpeakerId = phraseSpkId;
+                    LiveCaptionSpeaker = (!string.IsNullOrEmpty(phraseSpkId) && Speakers != null) ? Speakers.GetSpeakerLabel(phraseSpkId) : (isMic ? "You" : "");
+                    LiveCaptionSpeakerColor = (!string.IsNullOrEmpty(phraseSpkId) && Speakers != null) ? Speakers.GetSpeakerColor(phraseSpkId) : (isMic ? 3 : 0);
                     Interlocked.Exchange(ref _liveCaptionStartFrame, sf);
                     Interlocked.Exchange(ref _liveCaptionEndFrame, ef);
                     Interlocked.Exchange(ref _liveCaptionUtcTicks, DateTime.UtcNow.Ticks);
@@ -991,12 +1027,20 @@ namespace DiscordTalkboy
                     {
                         AnalyzeAudioBufferNeural(clean, out neuralEmb, out nLaugh, out nScream, out nSigh, out nSing, isMic);
                     }
+                    string assignedSpk = "";
                     if (Speakers != null)
                     {
-                        Speakers.AssignClip(fileName, neuralEmb, dur, nLaugh, nScream, nSigh, nSing, peak, displayQuote, isMic);
+                        assignedSpk = Speakers.AssignClip(fileName, neuralEmb, dur, nLaugh, nScream, nSigh, nSing, peak, displayQuote, isMic);
                     }
 
                     double clipDurSec = Math.Round((clean.Length / 2.0) / 48000.0, 2);
+
+                    // Persist verbal clips into the long-term Real-Voice Word Vault (no more 25-clip amnesia wipe!)
+                    if (VaultAutoArchive && Vault != null && cachedPhraseWords != null && cachedPhraseWords.Count > 0 && Cs2ChatBridge.IsSpokenVerbalQuote(quote))
+                    {
+                        string gBadge = hasActiveGame ? activeGame.ShortBadge : "";
+                        Vault.ArchiveClip(fullPath, fileName, assignedSpk, origin, displayQuote, clipDurSec, peak, score, gBadge, cachedPhraseWords);
+                    }
                     var entry = new Dictionary<string, object>();
                     entry["id"] = id;
                     entry["origin"] = origin;
@@ -1104,7 +1148,7 @@ namespace DiscordTalkboy
                 {
                     RunActiveGameLoreEcho(displayQuote, isMic, cleanStereo, false, false);
                 }
-                else if (style == "bleep" || style == "caught4k" || style == "reverbslam" || style == "whatchasay" || style == "mocking" || style == "brainrot")
+                else if (style == "metaglasses" || style == "slop" || style == "bleep" || style == "caught4k" || style == "reverbslam" || style == "whatchasay" || style == "mocking" || style == "brainrot")
                 {
                     RunMemeCutCore(rawStereo, !isMic, displayQuote, words, style, false, false);
                 }
@@ -1288,6 +1332,26 @@ namespace DiscordTalkboy
             catch { }
         }
 
+        // ULTRA META GLASSES HYPE SLOP MODE:
+        // Activates Meta Glasses POV Phonk Hype Slop auto-edits, viral POV CS2 chat leaks, fast 62+ sensitivity,
+        // and optional live Meta Glasses POV temple-mic mode!
+        public Dictionary<string, object> EnableUltraMetaSlopMode(bool enableLiveMic)
+        {
+            AutoClipEnabled = true;
+            AutoClipThreshold = 62;
+            AutoEchoGold = true;
+            AutoEchoMode = "slop";
+            AutoCs2Chat = true;
+            Cs2ChatStyle = "metaglasses";
+            Cs2ChatFilter = true;
+            Cs2ChatCooldownSec = 10;
+            if (Cs2Chat != null) Cs2Chat.AutoSendCooldownSec = 10;
+            if (enableLiveMic) SetLiveMicFx("metaglasses");
+            SaveSettings();
+            PlayRawProcessed(StudioMemeEdits.GenMetaGlassesChime(), false, true, "ULTRA META GLASSES HYPE SLOP MODE ARMED — POV Phonk Slop + Meta Chat Active!");
+            return GetStatusSnapshot();
+        }
+
         // One-click CS2-Only Troll Mode: activates CS2 chat leaker + CS2-only audio stings/lore + curated CS2 voice triggers
         // + CS2 GSI event trolls while keeping ALL non-CS2 effects (mic voice changer, ambience, gaslight, auto-punctuate) OFF!
         public Dictionary<string, object> EnableCs2TrollsOnly()
@@ -1384,7 +1448,11 @@ namespace DiscordTalkboy
         public Dictionary<string, object> SendLiveOrLatestQuoteToCs2Chat()
         {
             string q = GetFreshLiveCaption();
-            string spk = string.Equals(LiveCaptionOrigin, "mic", StringComparison.OrdinalIgnoreCase) ? "You" : "";
+            string spk = "";
+            if (!string.IsNullOrEmpty(LiveCaptionSpeakerId) && Speakers != null)
+                spk = Speakers.GetSpeakerLabel(LiveCaptionSpeakerId);
+            if (string.IsNullOrEmpty(spk))
+                spk = string.Equals(LiveCaptionOrigin, "mic", StringComparison.OrdinalIgnoreCase) ? "You" : "";
 
             if (!Cs2ChatBridge.IsSpokenVerbalQuote(q))
             {
@@ -1405,6 +1473,174 @@ namespace DiscordTalkboy
                 }
             }
             return SendQuoteToCs2Chat(q, spk, null, null);
+        }
+
+        public Dictionary<string, object> RenameSpeakerAndSync(string speakerId, string newName)
+        {
+            var snap = Speakers != null ? Speakers.RenameSpeaker(speakerId, newName) : new Dictionary<string, object> { { "ok", false } };
+            if (!string.IsNullOrEmpty(speakerId) && string.Equals(LiveCaptionSpeakerId, speakerId, StringComparison.OrdinalIgnoreCase) && Speakers != null)
+            {
+                LiveCaptionSpeaker = Speakers.GetSpeakerLabel(speakerId);
+            }
+            LastActionMsg = "Renamed voice profile -> " + (newName ?? "").Trim();
+            return EnrichSpeakersSnapshot(snap);
+        }
+
+        public Dictionary<string, object> MergeSpeakers(string fromId, string intoId)
+        {
+            if (Speakers == null) return new Dictionary<string, object> { { "ok", false } };
+            List<string> moved;
+            bool ok = Speakers.MergeSpeakers(fromId, intoId, out moved);
+            if (ok && Vault != null && moved != null)
+            {
+                foreach (var fn in moved) Vault.UpdateSpeakerId(fn, intoId);
+            }
+            if (ok && string.Equals(LiveCaptionSpeakerId, fromId, StringComparison.OrdinalIgnoreCase))
+            {
+                LiveCaptionSpeakerId = intoId;
+                LiveCaptionSpeaker = Speakers.GetSpeakerLabel(intoId);
+                LiveCaptionSpeakerColor = Speakers.GetSpeakerColor(intoId);
+            }
+            LastActionMsg = ok ? ("Merged duplicate voice into " + Speakers.GetSpeakerLabel(intoId) + "!") : "Could not merge speakers.";
+            return EnrichSpeakersSnapshot(Speakers.GetSnapshot());
+        }
+
+        public Dictionary<string, object> ConsolidateSpeakers()
+        {
+            if (Speakers == null) return new Dictionary<string, object> { { "ok", false } };
+            var liveFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            lock (_autoClipLock)
+            {
+                foreach (var c in _autoClips)
+                {
+                    string fn = c.ContainsKey("file") ? Convert.ToString(c["file"]) : "";
+                    if (!string.IsNullOrEmpty(fn)) liveFiles.Add(fn);
+                }
+            }
+            if (Vault != null)
+            {
+                foreach (var vc in Vault.GetAnalyzedClips(300, "all"))
+                {
+                    string fn = vc.ContainsKey("file") ? Convert.ToString(vc["file"]) : "";
+                    if (!string.IsNullOrEmpty(fn)) liveFiles.Add(fn);
+                }
+            }
+
+            Dictionary<string, string> finalMap;
+            var snap = Speakers.ConsolidateAndPrune(liveFiles, 0.48f, out finalMap);
+            if (Vault != null && finalMap != null)
+            {
+                foreach (var kv in finalMap) Vault.UpdateSpeakerId(kv.Key, kv.Value);
+            }
+            int merged = snap.ContainsKey("merged") ? Convert.ToInt32(snap["merged"]) : 0;
+            int pruned = snap.ContainsKey("pruned") ? Convert.ToInt32(snap["pruned"]) : 0;
+            if (merged > 0 || pruned > 0)
+            {
+                LastActionMsg = string.Format("Cleaned Squad Roster: merged {0} duplicate(s), pruned {1} ghost(s)!", merged, pruned);
+            }
+            return EnrichSpeakersSnapshot(snap);
+        }
+
+        public Dictionary<string, object> PreviewSpeakerVoice(string speakerId)
+        {
+            if (string.IsNullOrEmpty(speakerId) || Speakers == null) { LastActionMsg = "Unknown speaker."; return GetStatusSnapshot(); }
+            string bestFile = "";
+            string bestSrc = "autoclip";
+            string bestQuote = "";
+            double bestScore = -1.0;
+
+            lock (_autoClipLock)
+            {
+                foreach (var c in _autoClips)
+                {
+                    string fn = c.ContainsKey("file") ? Convert.ToString(c["file"]) : "";
+                    if (string.IsNullOrEmpty(fn)) continue;
+                    if (!string.Equals(Speakers.GetClipSpeakerId(fn), speakerId, StringComparison.OrdinalIgnoreCase)) continue;
+                    string q = c.ContainsKey("quote") ? Convert.ToString(c["quote"]) : "";
+                    double dur = c.ContainsKey("durSec") ? Convert.ToDouble(c["durSec"], CultureInfo.InvariantCulture) : 1.0;
+                    double sc = (Cs2ChatBridge.IsSpokenVerbalQuote(q) ? 50.0 : 0.0) + (dur >= 1.2 && dur <= 4.5 ? 25.0 : 5.0) + Math.Min(20.0, q.Length * 0.4);
+                    if (sc > bestScore) { bestScore = sc; bestFile = fn; bestSrc = "autoclip"; bestQuote = q; }
+                }
+            }
+            if (string.IsNullOrEmpty(bestFile) && Vault != null)
+            {
+                foreach (var vc in Vault.GetAnalyzedClips(30, speakerId))
+                {
+                    string fn = vc.ContainsKey("file") ? Convert.ToString(vc["file"]) : "";
+                    string q = vc.ContainsKey("text") ? Convert.ToString(vc["text"]) : "";
+                    double dur = vc.ContainsKey("durSec") ? Convert.ToDouble(vc["durSec"], CultureInfo.InvariantCulture) : 1.0;
+                    double sc = 40.0 + (dur >= 1.2 && dur <= 4.5 ? 25.0 : 5.0) + Math.Min(20.0, q.Length * 0.4);
+                    if (sc > bestScore) { bestScore = sc; bestFile = fn; bestSrc = "vault"; bestQuote = q; }
+                }
+            }
+
+            if (string.IsNullOrEmpty(bestFile))
+            {
+                LastActionMsg = "No audio clip on disk yet for " + Speakers.GetSpeakerLabel(speakerId);
+                return GetStatusSnapshot();
+            }
+
+            string full = ResolveClipPath(bestSrc, bestFile);
+            if (full == null) { LastActionMsg = "Sample clip missing."; return GetStatusSnapshot(); }
+            try
+            {
+                float[] samples = DecodeAudioFileToStereo48k(full);
+                if (samples != null && samples.Length > 480)
+                {
+                    string lbl = Speakers.GetSpeakerLabel(speakerId);
+                    PlayRawProcessed(samples, false, true, string.Format("HEARING [{0}] IN EARS: \"{1}\"", lbl, bestQuote));
+                }
+            }
+            catch (Exception ex) { LastActionMsg = "Voice preview error: " + ex.Message; }
+            return GetStatusSnapshot();
+        }
+
+        public Dictionary<string, object> GetEnrichedSpeakersSnapshot()
+        {
+            return Speakers != null ? EnrichSpeakersSnapshot(Speakers.GetSnapshot()) : new Dictionary<string, object> { { "ok", false } };
+        }
+
+        private Dictionary<string, object> EnrichSpeakersSnapshot(Dictionary<string, object> snap)
+        {
+            if (snap == null || !snap.ContainsKey("speakers")) return snap;
+            var list = snap["speakers"] as List<Dictionary<string, object>>;
+            if (list == null) return snap;
+
+            var vaultWordsBySpk = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var sampleQuoteBySpk = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            if (Vault != null)
+            {
+                var vs = Vault.GetStatsSnapshot(Speakers);
+                var vsList = vs.ContainsKey("speakers") ? (vs["speakers"] as List<Dictionary<string, object>>) : null;
+                if (vsList != null)
+                {
+                    foreach (var row in vsList)
+                    {
+                        string sid = Convert.ToString(row["speakerId"]);
+                        vaultWordsBySpk[sid] = Convert.ToInt32(row["words"]);
+                    }
+                }
+            }
+            lock (_autoClipLock)
+            {
+                foreach (var c in _autoClips)
+                {
+                    string fn = c.ContainsKey("file") ? Convert.ToString(c["file"]) : "";
+                    string sid = Speakers != null ? Speakers.GetClipSpeakerId(fn) : "";
+                    string q = c.ContainsKey("quote") ? Convert.ToString(c["quote"]) : "";
+                    if (!string.IsNullOrEmpty(sid) && !sampleQuoteBySpk.ContainsKey(sid) && Cs2ChatBridge.IsSpokenVerbalQuote(q))
+                        sampleQuoteBySpk[sid] = q;
+                }
+            }
+
+            foreach (var sp in list)
+            {
+                string sid = Convert.ToString(sp["id"]);
+                sp["vaultWords"] = vaultWordsBySpk.ContainsKey(sid) ? vaultWordsBySpk[sid] : 0;
+                sp["sampleQuote"] = sampleQuoteBySpk.ContainsKey(sid) ? sampleQuoteBySpk[sid] : "";
+            }
+            return snap;
         }
 
         public Dictionary<string, object> GetAutoClipsSnapshot()
@@ -1448,7 +1684,7 @@ namespace DiscordTalkboy
                 }
             }
             res["items"] = enriched;
-            if (Speakers != null) res["speakers"] = Speakers.GetSnapshot()["speakers"];
+            if (Speakers != null) res["speakers"] = EnrichSpeakersSnapshot(Speakers.GetSnapshot())["speakers"];
             return res;
         }
 
@@ -1544,7 +1780,7 @@ namespace DiscordTalkboy
                     string cm = string.IsNullOrEmpty(rule.Target) ? "fight" : rule.Target;
                     RunRealVoiceClapback(cm, heardQuote, monitorOnly, false);
                 }
-                else if (act == "bleep" || act == "mocking" || act == "reverbslam" || act == "caught4k" || act == "brainrot" || act == "whatchasay" || act == "talkbox")
+                else if (act == "metaglasses" || act == "slop" || act == "bleep" || act == "mocking" || act == "reverbslam" || act == "caught4k" || act == "brainrot" || act == "whatchasay" || act == "talkbox")
                 {
                     float[] clip = (ef > sf) ? ring.ReadFrameRange(sf, ef) : ReadPhraseAudioByIndex(0);
                     if (clip != null && clip.Length >= 2400)
@@ -1767,7 +2003,15 @@ namespace DiscordTalkboy
             string deckTag;
             string statusLine;
 
-            if (mode == "whatchasay" || mode == "prismizer")
+            if (mode == "metaglasses" || mode == "slop")
+            {
+                outAudio = StudioMemeEdits.RenderMetaGlassesHypeSlop(baseAudio);
+                string shortQ = !string.IsNullOrWhiteSpace(quote) ? quote : "Meta Glasses POV Slop";
+                if (shortQ.Length > 38) shortQ = shortQ.Substring(0, 38) + "...";
+                deckTag = "META GLASSES SLOP: " + shortQ;
+                statusLine = (monitorOnly ? "PREVIEW META SLOP: \"" : "ULTRA META GLASSES HYPE SLOP: \"") + shortQ + "\"";
+            }
+            else if (mode == "whatchasay" || mode == "prismizer")
             {
                 outAudio = StudioMemeEdits.RenderWhatchaSayTragedy(baseAudio);
                 string shortQ = !string.IsNullOrWhiteSpace(quote) ? quote : "Tragedy Choir";
@@ -1890,7 +2134,9 @@ namespace DiscordTalkboy
         {
             string safe = Path.GetFileName(fileName ?? "");
             if (string.IsNullOrEmpty(safe)) return null;
-            string dir = string.Equals(source, "sound", StringComparison.OrdinalIgnoreCase) ? SoundsDir : AutoClipsDir;
+            string dir = string.Equals(source, "sound", StringComparison.OrdinalIgnoreCase) ? SoundsDir
+                       : (string.Equals(source, "vault", StringComparison.OrdinalIgnoreCase) && Vault != null) ? Vault.VaultDir
+                       : AutoClipsDir;
             string full = Path.Combine(dir, safe);
             return File.Exists(full) ? full : null;
         }
@@ -1899,8 +2145,14 @@ namespace DiscordTalkboy
         public Dictionary<string, object> AnalyzeClipWords(string source, string fileName)
         {
             var res = new Dictionary<string, object>();
-            string src = string.Equals(source, "sound", StringComparison.OrdinalIgnoreCase) ? "sound" : "autoclip";
+            string src = string.Equals(source, "sound", StringComparison.OrdinalIgnoreCase) ? "sound"
+                       : (string.Equals(source, "vault", StringComparison.OrdinalIgnoreCase) ? "vault" : "autoclip");
             string safe = Path.GetFileName(fileName ?? "");
+            if (src == "vault" && Vault != null)
+            {
+                var vc = Vault.GetAnalyzedClips(300, "all").FirstOrDefault(x => string.Equals(Convert.ToString(x["file"]), safe, StringComparison.OrdinalIgnoreCase));
+                if (vc != null) return vc;
+            }
             string full = ResolveClipPath(src, safe);
             if (full == null) { res["ok"] = false; res["error"] = "Clip not found: " + safe; return res; }
 
@@ -1939,59 +2191,36 @@ namespace DiscordTalkboy
             catch (Exception ex) { res["ok"] = false; res["error"] = ex.Message; return res; }
         }
 
-        // Indexes ALL words across recent Auto-Clips (and saved Soundboard clips) into a single instant searchable Word Vault
-        // enriched with WeSpeaker CAM++ Squad Speaker IDs so Type-to-Assemble can lock to ONE specific homie's real voice!
+        // Indexes ALL words across the PERSISTENT Word Vault (up to 300 clips, <5ms cached load!) plus recent Auto-Clips
+        // enriched with WeSpeaker CAM++ Squad Speaker IDs so Type-to-Assemble locks to ONE homie's real voice with rich vocabulary!
         public Dictionary<string, object> GetGlobalWordVault(int maxClips, string speakerFilter = "all")
         {
-            int cap = Math.Max(4, Math.Min(25, maxClips));
             string spkFilt = (speakerFilter ?? "all").Trim();
-            var targets = new List<string[]>(); // [source, file, quoteHint]
-            lock (_autoClipLock)
-            {
-                for (int i = 0; i < _autoClips.Count && targets.Count < cap; i++)
-                {
-                    string f = _autoClips[i].ContainsKey("file") ? Convert.ToString(_autoClips[i]["file"]) : "";
-                    string q = _autoClips[i].ContainsKey("quote") ? Convert.ToString(_autoClips[i]["quote"]) : "";
-                    if (!string.IsNullOrEmpty(f)) targets.Add(new string[] { "autoclip", f, q });
-                }
-            }
-
-            if (targets.Count < 6 && Directory.Exists(SoundsDir))
-            {
-                var wavs = Directory.GetFiles(SoundsDir, "*.wav").OrderByDescending(f => File.GetLastWriteTime(f)).Take(6);
-                foreach (var w in wavs)
-                {
-                    string fn = Path.GetFileName(w);
-                    targets.Add(new string[] { "sound", fn, Path.GetFileNameWithoutExtension(fn) });
-                }
-            }
-
             var allWords = new List<Dictionary<string, object>>();
+            var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int indexedClips = 0;
 
-            for (int i = 0; i < targets.Count; i++)
+            Action<Dictionary<string, object>, string, string> appendClipWords = delegate(Dictionary<string, object> analyzed, string src, string spkIdOverride)
             {
-                string src = targets[i][0];
-                string fn = targets[i][1];
-                string qHint = targets[i][2];
+                if (analyzed == null || !analyzed.ContainsKey("ok") || !Convert.ToBoolean(analyzed["ok"])) return;
+                string fn = analyzed.ContainsKey("file") ? Convert.ToString(analyzed["file"]) : "";
+                if (string.IsNullOrEmpty(fn) || seenFiles.Contains(fn)) return;
+                var wList = analyzed.ContainsKey("words") ? (analyzed["words"] as List<Dictionary<string, object>>) : null;
+                if (wList == null || wList.Count == 0) return;
 
-                string spkId = (Speakers != null && src == "autoclip") ? Speakers.GetClipSpeakerId(fn) : "";
+                string spkId = !string.IsNullOrEmpty(spkIdOverride) ? spkIdOverride : (Speakers != null ? Speakers.GetClipSpeakerId(fn) : "");
                 if (!string.IsNullOrEmpty(spkFilt) && !string.Equals(spkFilt, "all", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (!string.Equals(spkId, spkFilt, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(spkId, spkFilt, StringComparison.OrdinalIgnoreCase)) return;
                 }
 
-                var analyzed = AnalyzeClipWords(src, fn);
-                if (analyzed == null || !analyzed.ContainsKey("ok") || !Convert.ToBoolean(analyzed["ok"])) continue;
-                var wList = analyzed.ContainsKey("words") ? (analyzed["words"] as List<Dictionary<string, object>>) : null;
-                if (wList == null || wList.Count == 0) continue;
-
+                seenFiles.Add(fn);
                 indexedClips++;
                 string spkLbl = (Speakers != null && !string.IsNullOrEmpty(spkId)) ? Speakers.GetSpeakerLabel(spkId) : "";
                 int spkCol = (Speakers != null && !string.IsNullOrEmpty(spkId)) ? Speakers.GetSpeakerColor(spkId) : 0;
                 string clipQuote = analyzed.ContainsKey("text") && !string.IsNullOrWhiteSpace(Convert.ToString(analyzed["text"]))
                     ? Convert.ToString(analyzed["text"])
-                    : qHint;
+                    : (analyzed.ContainsKey("label") ? Convert.ToString(analyzed["label"]) : fn);
 
                 for (int k = 0; k < wList.Count; k++)
                 {
@@ -2014,6 +2243,33 @@ namespace DiscordTalkboy
                     entry["quote"] = clipQuote;
                     allWords.Add(entry);
                 }
+            };
+
+            // 1. Instant persisted Word Vault clips (zero re-transcription!)
+            if (Vault != null)
+            {
+                var persisted = Vault.GetAnalyzedClips(Math.Max(maxClips, 120), spkFilt);
+                for (int i = 0; i < persisted.Count; i++)
+                {
+                    string spkId = persisted[i].ContainsKey("speakerId") ? Convert.ToString(persisted[i]["speakerId"]) : "";
+                    appendClipWords(persisted[i], "vault", spkId);
+                }
+            }
+
+            // 2. Any brand-new Auto-Clips not yet archived into Vault
+            var targets = new List<string[]>();
+            lock (_autoClipLock)
+            {
+                for (int i = 0; i < _autoClips.Count && targets.Count < Math.Max(4, maxClips); i++)
+                {
+                    string f = _autoClips[i].ContainsKey("file") ? Convert.ToString(_autoClips[i]["file"]) : "";
+                    if (!string.IsNullOrEmpty(f) && !seenFiles.Contains(f)) targets.Add(new string[] { "autoclip", f });
+                }
+            }
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var analyzed = AnalyzeClipWords(targets[i][0], targets[i][1]);
+                appendClipWords(analyzed, targets[i][0], "");
             }
 
             var res = new Dictionary<string, object>();
@@ -2021,8 +2277,119 @@ namespace DiscordTalkboy
             res["clipCount"] = indexedClips;
             res["totalWords"] = allWords.Count;
             res["words"] = allWords;
+            if (Vault != null) res["vault"] = Vault.GetStatsSnapshot(Speakers);
             if (Speakers != null) res["speakers"] = Speakers.GetSnapshot()["speakers"];
             return res;
+        }
+
+        // Backfills existing Auto-Clips into the persistent Word Vault so nothing vanishes on the next 25-clip roll!
+        public Dictionary<string, object> BackfillAutoClipsIntoVault()
+        {
+            if (Vault == null) return new Dictionary<string, object> { { "ok", false } };
+            List<Dictionary<string, object>> snap;
+            lock (_autoClipLock) { snap = new List<Dictionary<string, object>>(_autoClips); }
+            int added = 0;
+            foreach (var c in snap)
+            {
+                string fn = c.ContainsKey("file") ? Convert.ToString(c["file"]) : "";
+                if (string.IsNullOrEmpty(fn)) continue;
+                string spkId = Speakers != null ? Speakers.GetClipSpeakerId(fn) : "";
+                if (Vault.ContainsFile(fn))
+                {
+                    if (!string.IsNullOrEmpty(spkId)) Vault.UpdateSpeakerId(fn, spkId);
+                    continue;
+                }
+                string full = Path.Combine(AutoClipsDir, Path.GetFileName(fn));
+                if (!File.Exists(full)) continue;
+                var an = AnalyzeClipWords("autoclip", fn);
+                if (an == null || !an.ContainsKey("ok") || !Convert.ToBoolean(an["ok"])) continue;
+                var wl = an.ContainsKey("words") ? (an["words"] as List<Dictionary<string, object>>) : null;
+                if (wl == null || wl.Count == 0) continue;
+                string txt = an.ContainsKey("text") && !string.IsNullOrWhiteSpace(Convert.ToString(an["text"]))
+                    ? Convert.ToString(an["text"])
+                    : (c.ContainsKey("quote") ? Convert.ToString(c["quote"]) : "");
+                if (!Cs2ChatBridge.IsSpokenVerbalQuote(txt)) continue;
+                double dur = c.ContainsKey("durSec") ? Convert.ToDouble(c["durSec"], CultureInfo.InvariantCulture) : 1.0;
+                double pk = c.ContainsKey("peak") ? Convert.ToDouble(c["peak"], CultureInfo.InvariantCulture) : 0.2;
+                int sc = c.ContainsKey("score") ? Convert.ToInt32(c["score"]) : 70;
+                string orig = c.ContainsKey("origin") ? Convert.ToString(c["origin"]) : "discord";
+                string gBadge = c.ContainsKey("game") ? Convert.ToString(c["game"]) : "";
+                if (Vault.ArchiveClip(full, fn, spkId, orig, txt, dur, pk, sc, gBadge, wl)) added++;
+            }
+            var stats = Vault.GetStatsSnapshot(Speakers);
+            stats["added"] = added;
+            return stats;
+        }
+
+        // Smooth-Speak Real-Voice Fluency Polisher: cuts hesitation fillers ("uh", "um"), repeated stutters,
+        // and long awkward dead-air gaps while keeping 100% of the speaker's real voice!
+        public Dictionary<string, object> SmoothSpeakLivePhrase(bool studioClean, bool monitorOnly, bool loadOnly)
+        {
+            string orig;
+            float[] raw = ReadPhraseAudioByIndex(0, out orig);
+            if (raw == null || raw.Length < 4800)
+            {
+                LastActionMsg = "Speak into your mic or wait for someone in Discord first!";
+                return GetStatusSnapshot();
+            }
+            bool isMic = string.Equals(orig, "mic", StringComparison.OrdinalIgnoreCase);
+            float[] baseBuf = studioClean ? DenoiseStereo48kNeural(raw) : TalkboyDsp.Process(raw, 0f, 1f, "normal", 1.0f, !isMic && VoiceFocus, VoiceBand);
+            int inferMs;
+            List<Dictionary<string, object>> words;
+            string tx = TranscribeStereoDetailed(baseBuf, out inferMs, out words);
+            return ExecuteSmoothSpeak(baseBuf, words, tx, monitorOnly, loadOnly);
+        }
+
+        public Dictionary<string, object> SmoothSpeakClip(string source, string fileName, bool studioClean, bool monitorOnly, bool loadOnly)
+        {
+            string src = string.Equals(source, "sound", StringComparison.OrdinalIgnoreCase) ? "sound"
+                       : (string.Equals(source, "vault", StringComparison.OrdinalIgnoreCase) ? "vault" : "autoclip");
+            string safe = Path.GetFileName(fileName ?? "");
+            string full = ResolveClipPath(src, safe);
+            if (full == null) { LastActionMsg = "Clip not found: " + safe; return GetStatusSnapshot(); }
+            try
+            {
+                float[] stereo = DecodeAudioFileToStereo48k(full);
+                if (studioClean) stereo = DenoiseStereo48kNeural(stereo);
+                var an = AnalyzeClipWords(src, safe);
+                var words = (an != null && an.ContainsKey("words")) ? (an["words"] as List<Dictionary<string, object>>) : null;
+                string txt = (an != null && an.ContainsKey("text")) ? Convert.ToString(an["text"]) : Path.GetFileNameWithoutExtension(safe);
+                return ExecuteSmoothSpeak(stereo, words, txt, monitorOnly, loadOnly);
+            }
+            catch (Exception ex) { LastActionMsg = "Smooth-Speak error: " + ex.Message; return GetStatusSnapshot(); }
+        }
+
+        private Dictionary<string, object> ExecuteSmoothSpeak(float[] stereo, List<Dictionary<string, object>> words, string text, bool monitorOnly, bool loadOnly)
+        {
+            SmoothSpeakResult sr = SmoothSpeakProcessor.Process(stereo, words, text);
+            string summary = string.Format("SMOOTHED ({0:0.0}s->{1:0.0}s, -{2} fillers, -{3} stutters, -{4} pauses)",
+                sr.OriginalSec, sr.CleanSec, sr.RemovedFillers, sr.RemovedStutters, sr.TightenedGaps);
+            string qShort = !string.IsNullOrWhiteSpace(sr.CleanText) ? sr.CleanText : "Clean Phrase";
+            if (qShort.Length > 34) qShort = qShort.Substring(0, 34) + "...";
+            LoadTape(sr.Audio, "SMOOTH: " + qShort, true);
+            if (loadOnly) LastActionMsg = summary;
+            else PlayRawProcessed(sr.Audio, false, monitorOnly, (monitorOnly ? "PREVIEW " : "") + summary + ": \"" + qShort + "\"");
+            var snap = GetStatusSnapshot();
+            snap["smoothSummary"] = summary;
+            snap["cleanText"] = sr.CleanText;
+            return snap;
+        }
+
+        // Instant zero-stutter CS2 Quick-Callout Assist (uses clean preset radio voice so callouts land crisp mid-round!)
+        public Dictionary<string, object> PlayQuickCs2Callout(string calloutText, bool monitorOnly)
+        {
+            string txt = (calloutText ?? "").Trim();
+            if (string.IsNullOrEmpty(txt)) { LastActionMsg = "Callout text empty."; return GetStatusSnapshot(); }
+            if (txt.Length > 80) txt = txt.Substring(0, 80).Trim();
+            try
+            {
+                float[] audio = SynthesizeVoiceSmart(txt, "k_michael", "radio", "+6%", "natural");
+                if (audio == null || audio.Length < 480) { LastActionMsg = "Callout synthesis returned empty audio."; return GetStatusSnapshot(); }
+                LoadTape(audio, "CALLOUT: " + txt, true);
+                PlayRawProcessed(audio, false, monitorOnly, (monitorOnly ? "PREVIEW CALLOUT: " : "CS2 CALLOUT: ") + txt);
+            }
+            catch (Exception ex) { LastActionMsg = "Callout error: " + ex.Message; }
+            return GetStatusSnapshot();
         }
 
         // Stitches rearranged real word slices with contiguous phrase coalescing, optional 48kHz neural vocal isolation,
@@ -2034,12 +2401,13 @@ namespace DiscordTalkboy
             var rawPieces = payload["pieces"] as System.Collections.ArrayList;
             if (rawPieces == null || rawPieces.Count == 0) { LastActionMsg = "Add words to the remix strip first!"; return GetStatusSnapshot(); }
 
-            int gapMs = payload.ContainsKey("gapMs") ? Math.Max(-55, Math.Min(250, Convert.ToInt32(payload["gapMs"]))) : -18;
+            int gapMs = payload.ContainsKey("gapMs") ? Math.Max(-55, Math.Min(250, Convert.ToInt32(payload["gapMs"]))) : 12;
             string fx = payload.ContainsKey("fx") ? Convert.ToString(payload["fx"]) : "normal";
             float speed = payload.ContainsKey("speed") ? Convert.ToSingle(payload["speed"], CultureInfo.InvariantCulture) : 1.0f;
             bool monitorOnly = payload.ContainsKey("monitorOnly") && Convert.ToBoolean(payload["monitorOnly"]);
             bool loadOnly = payload.ContainsKey("loadOnly") && Convert.ToBoolean(payload["loadOnly"]);
-            bool studioClean = payload.ContainsKey("studioClean") && Convert.ToBoolean(payload["studioClean"]);
+            // Default to 48kHz DPDFNet2 Neural Vocal Isolation ON unless caller explicitly sets false (eliminates noisy splice jumps!)
+            bool studioClean = !payload.ContainsKey("studioClean") || Convert.ToBoolean(payload["studioClean"]);
             string songifyStyle = payload.ContainsKey("songifyStyle") ? (Convert.ToString(payload["songifyStyle"]) ?? "").Trim().ToLowerInvariant() : "";
             string saveName = payload.ContainsKey("saveName") ? Convert.ToString(payload["saveName"]) : "";
 
@@ -2048,8 +2416,11 @@ namespace DiscordTalkboy
 
             var fileAudioCache = new Dictionary<string, float[]>(StringComparer.OrdinalIgnoreCase);
             var slices = new List<float[]>();
+            var sliceIsSpeech = new List<bool>();
             var wordLabels = new List<string>();
             var syntheticWordTimings = new List<Dictionary<string, object>>();
+            float anchorPitchHz = 0f;
+            string anchorFile = "";
 
             foreach (var p in coalescedPieces)
             {
@@ -2066,7 +2437,10 @@ namespace DiscordTalkboy
                     if (sfxBuf != null && sfxBuf.Length >= 480)
                     {
                         slices.Add(sfxBuf);
+                        sliceIsSpeech.Add(false);
                         wordLabels.Add("[" + sfxName.ToUpperInvariant() + "]");
+                        // Reset pitch anchor across conversational pauses/SFX so 2-homie convos keep each person's natural pitch!
+                        if (sfxName == "pause") { anchorPitchHz = 0f; anchorFile = ""; }
                     }
                     continue;
                 }
@@ -2089,22 +2463,39 @@ namespace DiscordTalkboy
                     fileAudioCache[full] = fullAudio;
                 }
                 int totalF = fullAudio.Length / 2;
-                int sF = Math.Max(0, (int)((startSec - 0.022) * 48000.0));
-                int eF = Math.Min(totalF, (int)((endSec + 0.035) * 48000.0));
+                int sF = Math.Max(0, (int)((startSec - 0.018) * 48000.0));
+                int eF = Math.Min(totalF, (int)((endSec + 0.028) * 48000.0));
                 int lenF = eF - sF;
                 if (lenF < 960) continue;
 
                 float[] seg = new float[lenF * 2];
                 Array.Copy(fullAudio, sF * 2, seg, 0, lenF * 2);
 
-                // Match loudness gently across words from different clips
-                float pk = 0f;
-                for (int i = 0; i < seg.Length; i++) { float a = Math.Abs(seg[i]); if (a > pk) pk = a; }
-                if (pk > 0.01f)
+                // Trim dead edge silence so splice spacing is tight & natural without cutting plosives
+                float[] trimmedSeg = TalkboyDsp.AutoTrimSilence(seg, 0.011f);
+                if (trimmedSeg != null && trimmedSeg.Length >= 960) seg = trimmedSeg;
+
+                // TD-PSOLA Pitch Continuity Matching: gently pull cross-clip segments toward the first phrase's
+                // natural median pitch (max +/-3 semitones, preserving formants!) so intonation sounds seamless!
+                if (pieceFx == "normal")
                 {
-                    float g = Math.Min(5.0f, 0.78f / pk);
-                    for (int i = 0; i < seg.Length; i++) seg[i] *= g;
+                    float segF0 = SongifyEngine.EstimateMedianPitchHz(seg);
+                    if (anchorPitchHz <= 0f && segF0 > 0f)
+                    {
+                        anchorPitchHz = segF0;
+                        anchorFile = file;
+                    }
+                    else if (anchorPitchHz > 0f && segF0 > 0f && !string.Equals(file, anchorFile, StringComparison.OrdinalIgnoreCase))
+                    {
+                        float rawRatio = anchorPitchHz / segF0;
+                        // Pull 65% of the way toward anchor pitch (retains natural inflection while killing jarring jumps!)
+                        float gentleRatio = 1.0f + (rawRatio - 1.0f) * 0.65f;
+                        seg = SongifyEngine.PitchMatchSegment(seg, gentleRatio);
+                    }
                 }
+
+                // Match loudness smoothly across words from different clips using RMS leveling + tanh ceiling!
+                SmoothSpeakProcessor.LevelRms(seg, 0.17f);
 
                 // Per-word comedy FX: surgical leading-consonant bleep ("b-[BLEEP]"), SpongeBob wobble, or Reverb Slam!
                 if (pieceFx == "bleep")
@@ -2126,28 +2517,30 @@ namespace DiscordTalkboy
                 }
 
                 int segFrames = seg.Length / 2;
-                int fadeF = Math.Min(segFrames / 3, 480);
+                int fadeF = Math.Min(segFrames / 3, 1056); // 22ms equal-power smooth edge (zero clicks!)
                 for (int f = 0; f < fadeF; f++)
                 {
-                    float w = 0.5f - 0.5f * (float)Math.Cos(Math.PI * f / fadeF);
+                    float w = (float)Math.Sin((Math.PI * 0.5) * f / fadeF);
                     seg[f * 2] *= w; seg[f * 2 + 1] *= w;
                     int efIdx = segFrames - 1 - f;
                     seg[efIdx * 2] *= w; seg[efIdx * 2 + 1] *= w;
                 }
                 slices.Add(seg);
+                sliceIsSpeech.Add(true);
                 if (!string.IsNullOrWhiteSpace(wordTxt)) wordLabels.Add(wordTxt);
             }
 
             if (slices.Count == 0) { LastActionMsg = "Those source Auto-Clips were cleared — wait for new clips or click Hunt Receipts!"; return GetStatusSnapshot(); }
 
-            // Overlap/gap stitch into one seamless buffer
+            // Overlap/gap stitch into one seamless buffer (use gentle 14ms crossfade or user gapMs)
             int gapFrames = (int)(48000.0 * gapMs / 1000.0);
             var offsets = new List<int>();
             int totalOutFrames = 0;
             for (int i = 0; i < slices.Count; i++)
             {
                 int sfLen = slices[i].Length / 2;
-                int startPos = (i == 0) ? 0 : Math.Max(0, totalOutFrames + gapFrames);
+                int effGap = (i > 0 && sliceIsSpeech[i] && sliceIsSpeech[i - 1]) ? Math.Min(gapFrames, 2400) : Math.Max(0, gapFrames);
+                int startPos = (i == 0) ? 0 : Math.Max(0, totalOutFrames + effGap);
                 offsets.Add(startPos);
                 totalOutFrames = Math.Max(totalOutFrames, startPos + sfLen);
                 if (i < wordLabels.Count)
@@ -2175,6 +2568,12 @@ namespace DiscordTalkboy
                         stitched[idx] = v > 0.96f ? 0.96f : (v < -0.96f ? -0.96f : v);
                     }
                 }
+            }
+
+            // Unified Discord headset acoustic glue EQ across the entire stitched sentence so all pieces share identical timbre!
+            if (slices.Count >= 2 && string.IsNullOrEmpty(songifyStyle))
+            {
+                ApplyDiscordHeadsetRealism(stitched);
             }
 
             float[] finalAudio;
@@ -2558,7 +2957,7 @@ namespace DiscordTalkboy
 
         public void CycleLiveMicFx()
         {
-            string[] order = new string[] { "off", "prismizer", "talkbox", "tvbleep", "auxshort", "radio", "xbox360", "demon", "boss", "chipmunk", "choir", "bass", "fakelag", "robot", "cave", "custom" };
+            string[] order = new string[] { "off", "metaglasses", "prismizer", "talkbox", "tvbleep", "auxshort", "radio", "xbox360", "demon", "boss", "chipmunk", "choir", "bass", "fakelag", "robot", "cave", "custom" };
             int idx = Array.IndexOf(order, LiveMicFx);
             SetLiveMicFx(order[(idx + 1) % order.Length]);
         }
@@ -3030,23 +3429,39 @@ namespace DiscordTalkboy
             return snap;
         }
 
-        // Mines top Out-of-Context Real-Voice Receipts & Fake 2-Homie Squad Fights from the Word Vault!
+        // Mines top Out-of-Context Real-Voice Receipts (incl. CS2-native templates!) & Fake 2-Homie Squad Fights from the PERSISTENT Word Vault!
         public Dictionary<string, object> MineComedyReceipts(string speakerId, string category)
         {
             BackfillAutoClipSpeakers(false);
             var analyzedList = new List<Dictionary<string, object>>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (Vault != null)
+            {
+                var vaulted = Vault.GetAnalyzedClips(60, speakerId);
+                for (int i = 0; i < vaulted.Count; i++)
+                {
+                    string fn = vaulted[i].ContainsKey("file") ? Convert.ToString(vaulted[i]["file"]) : "";
+                    if (!string.IsNullOrEmpty(fn) && seen.Add(fn)) analyzedList.Add(vaulted[i]);
+                }
+            }
+
             List<Dictionary<string, object>> clipsSnap;
             lock (_autoClipLock) { clipsSnap = new List<Dictionary<string, object>>(_autoClips); }
 
-            for (int i = 0; i < Math.Min(24, clipsSnap.Count); i++)
+            for (int i = 0; i < Math.Min(25, clipsSnap.Count); i++)
             {
                 string fn = clipsSnap[i].ContainsKey("file") ? Convert.ToString(clipsSnap[i]["file"]) : "";
-                if (string.IsNullOrEmpty(fn)) continue;
+                if (string.IsNullOrEmpty(fn) || seen.Contains(fn)) continue;
                 var an = AnalyzeClipWords("autoclip", fn);
                 if (an != null && an.ContainsKey("ok") && Convert.ToBoolean(an["ok"]))
+                {
+                    seen.Add(fn);
                     analyzedList.Add(an);
+                }
             }
             var mined = ComedyReceiptMiner.MineReceipts(analyzedList, Speakers, speakerId, category);
+            if (Vault != null) mined["vault"] = Vault.GetStatsSnapshot(Speakers);
             if (Speakers != null) mined["speakers"] = Speakers.GetSnapshot()["speakers"];
             return mined;
         }
@@ -3087,11 +3502,29 @@ namespace DiscordTalkboy
                 }
             }
 
-            List<Dictionary<string, object>> pool;
-            lock (_autoClipLock) { pool = new List<Dictionary<string, object>>(_autoClips); }
+            var pool = new List<Dictionary<string, object>>();
+            var seenPool = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            lock (_autoClipLock)
+            {
+                for (int i = 0; i < _autoClips.Count; i++)
+                {
+                    var d = new Dictionary<string, object>(_autoClips[i]);
+                    d["source"] = "autoclip";
+                    string fn = d.ContainsKey("file") ? Convert.ToString(d["file"]) : "";
+                    if (!string.IsNullOrEmpty(fn) && seenPool.Add(fn)) pool.Add(d);
+                }
+            }
+            if (Vault != null)
+            {
+                foreach (var vc in Vault.GetClapbackCandidates(65))
+                {
+                    string fn = vc.ContainsKey("file") ? Convert.ToString(vc["file"]) : "";
+                    if (!string.IsNullOrEmpty(fn) && seenPool.Add(fn)) pool.Add(vc);
+                }
+            }
             if (pool.Count == 0)
             {
-                LastActionMsg = "No Auto-Clips captured yet for Real-Voice Clapback!";
+                LastActionMsg = "No Auto-Clips or Vault clips captured yet for Real-Voice Clapback!";
                 return GetStatusSnapshot();
             }
 
@@ -3187,7 +3620,8 @@ namespace DiscordTalkboy
             string winQuote = Convert.ToString(bestClip["quote"]);
             string winSpk = Speakers != null ? Speakers.GetSpeakerLabel(Speakers.GetClipSpeakerId(winFile)) : "";
             string spkTag = !string.IsNullOrEmpty(winSpk) ? ("[" + winSpk + "] ") : "";
-            string fullPath = Path.Combine(AutoClipsDir, Path.GetFileName(winFile));
+            string winSource = bestClip.ContainsKey("source") ? Convert.ToString(bestClip["source"]) : "autoclip";
+            string fullPath = ResolveClipPath(winSource, winFile) ?? Path.Combine(AutoClipsDir, Path.GetFileName(winFile));
 
             float[] samples = DecodeAudioFileToStereo48k(fullPath);
             string deckTag = "CLAPBACK " + spkTag + "\"" + (winQuote.Length > 34 ? winQuote.Substring(0, 34) + "..." : winQuote) + "\"";
@@ -3218,10 +3652,10 @@ namespace DiscordTalkboy
             wordsOut = new List<Dictionary<string, object>>();
             if (stereo == null || stereo.Length < 2400) return "";
 
-            // Condition 48kHz stereo -> anti-aliased 16kHz mono Float32 + RMS leveling + silence padding
+            // Condition 48kHz stereo -> properly anti-aliased 16kHz mono Float32 (3-tap box decimation + linear RMS leveling, ZERO tanh consonant distortion!)
             float[] filtered = (float[])stereo.Clone();
-            TalkboyDsp.ApplyHighPass(filtered, 80.0, 0.707);
-            TalkboyDsp.ApplyLowPass(filtered, 7200.0, 0.707);
+            TalkboyDsp.ApplyHighPass(filtered, 75.0, 0.707);
+            TalkboyDsp.ApplyLowPass(filtered, 7000.0, 0.707);
 
             int frames48 = filtered.Length / 2;
             int frames16 = frames48 / 3;
@@ -3234,17 +3668,27 @@ namespace DiscordTalkboy
             double sumSq = 0.0;
             for (int i = 0; i < frames16; i++)
             {
-                int f = i * 3;
-                float m = (filtered[f * 2] + filtered[f * 2 + 1]) * 0.5f;
+                int f0 = i * 3;
+                float m0 = (filtered[f0 * 2] + filtered[f0 * 2 + 1]) * 0.5f;
+                float m1 = (filtered[(f0 + 1) * 2] + filtered[(f0 + 1) * 2 + 1]) * 0.5f;
+                float m2 = (filtered[(f0 + 2) * 2] + filtered[(f0 + 2) * 2 + 1]) * 0.5f;
+                float m = (m0 + m1 + m2) * (1.0f / 3.0f);
                 mono16[padLead + i] = m;
                 sumSq += (double)m * m;
             }
             double rms = Math.Sqrt(sumSq / Math.Max(1, frames16));
             if (rms > 0.002)
             {
-                float g = (float)Math.Min(16.0, 0.14 / rms);
+                float g = (float)Math.Min(12.0, 0.095 / rms);
+                float maxScaled = 0f;
                 for (int i = padLead; i < padLead + frames16; i++)
-                    mono16[i] = (float)Math.Tanh(mono16[i] * g);
+                {
+                    float a = Math.Abs(mono16[i] * g);
+                    if (a > maxScaled) maxScaled = a;
+                }
+                float scale = (maxScaled > 0.92f) ? (g * (0.92f / maxScaled)) : g;
+                for (int i = padLead; i < padLead + frames16; i++)
+                    mono16[i] *= scale;
             }
             byte[] rawBytes = new byte[mono16.Length * 4];
             Buffer.BlockCopy(mono16, 0, rawBytes, 0, rawBytes.Length);
@@ -3690,6 +4134,23 @@ namespace DiscordTalkboy
             var fallback = new Dictionary<string, object>();
             try
             {
+                // 1. Try local HuggingFace Qwen2.5-0.5B-Instruct (ONNX CPU, live context-aware CS2 comedy!)
+                var llmReq = new Dictionary<string, object>
+                {
+                    { "mode", mode ?? "roast" },
+                    { "topic", topic ?? "CS2 whiff" },
+                    { "quote", GetFreshLiveCaption() },
+                    { "map", Cs2Gsi != null ? Cs2Gsi.GetActiveMapPretty() : "" }
+                };
+                string llmJson = PostJsonToAiDaemonText("/generate-comedy", JsonHelper.Serialize(llmReq), 18000);
+                if (!string.IsNullOrEmpty(llmJson))
+                {
+                    var parsed = JsonHelper.Deserialize<Dictionary<string, object>>(llmJson);
+                    if (parsed != null && parsed.ContainsKey("ok") && Convert.ToBoolean(parsed["ok"]))
+                        return parsed;
+                }
+
+                // 2. Instant offline fallback
                 var req = new Dictionary<string, object> { { "mode", mode ?? "roast" }, { "topic", topic ?? "CS2 whiff" } };
                 int code;
                 string stdout = RunNodeJsonScript(AiWriterScript, "--req", req, 10000, out code);
@@ -4113,6 +4574,16 @@ namespace DiscordTalkboy
                             item["text"] = liveTxt;
                             item["live"] = LiveSpeaking;
                         }
+
+                        string spkId = string.Equals(itemOrig, "mic", StringComparison.OrdinalIgnoreCase)
+                            ? "spk_self"
+                            : (_phraseSpeakerCache.ContainsKey(id) ? _phraseSpeakerCache[id] : "");
+                        if (!string.IsNullOrEmpty(spkId) && Speakers != null)
+                        {
+                            item["speakerId"] = spkId;
+                            item["speakerLabel"] = Speakers.GetSpeakerLabel(spkId);
+                            item["speakerColor"] = Speakers.GetSpeakerColor(spkId);
+                        }
                     }
                 }
             }
@@ -4122,6 +4593,9 @@ namespace DiscordTalkboy
             snap["voiceSourceMode"] = VoiceSourceMode ?? "both";
             snap["liveCaption"] = liveTxt;
             snap["liveCaptionOrigin"] = liveOrig;
+            snap["liveCaptionSpeakerId"] = LiveCaptionSpeakerId ?? "";
+            snap["liveCaptionSpeaker"] = LiveCaptionSpeaker ?? "";
+            snap["liveCaptionSpeakerColor"] = LiveCaptionSpeakerColor;
             snap["liveSpeaking"] = LiveSpeaking;
             snap["liveCaptionMs"] = LiveCaptionMs;
             snap["liveStartFrame"] = liveSf;
@@ -4458,6 +4932,8 @@ namespace DiscordTalkboy
                 s["cs2ChatLastLine"] = Cs2Chat.LastFormattedLine ?? "";
             }
             if (Cs2Gsi != null) s["cs2Gsi"] = Cs2Gsi.GetSnapshot();
+            s["vaultAutoArchive"] = VaultAutoArchive;
+            if (Vault != null) s["vault"] = Vault.GetStatsSnapshot(Speakers);
             s["discordIsolated"] = DiscordProcessIsolated;
             s["discordPid"] = CapturedDiscordPid;
             s["voiceFocus"] = VoiceFocus;
@@ -4480,6 +4956,9 @@ namespace DiscordTalkboy
             s["reactiveEnabled"] = Triggers != null && Triggers.MasterEnabled;
             s["liveCaption"] = GetFreshLiveCaption();
             s["liveCaptionOrigin"] = LiveCaptionOrigin ?? "discord";
+            s["liveCaptionSpeakerId"] = LiveCaptionSpeakerId ?? "";
+            s["liveCaptionSpeaker"] = LiveCaptionSpeaker ?? "";
+            s["liveCaptionSpeakerColor"] = LiveCaptionSpeakerColor;
             s["liveSpeaking"] = LiveSpeaking;
             s["liveCaptionMs"] = LiveCaptionMs;
             s["hearMyself"] = HearMyself;

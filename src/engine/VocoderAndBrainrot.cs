@@ -513,6 +513,253 @@ namespace DiscordTalkboy
             return TalkboySynth.Concat(intro, riser, fakeout, drop, outro);
         }
 
+        // Glassy Ray-Ban Meta AI Wake Chime (F#5 -> B5 -> D#6 crystalline smart-glasses arpeggio!)
+        public static float[] GenMetaGlassesChime()
+        {
+            int frames = (int)(SR * 0.46);
+            float[] s = new float[frames * 2];
+            double[] notes = new double[] { 739.99, 987.77, 1244.51 };
+            double[] starts = new double[] { 0.005, 0.072, 0.145 };
+            for (int f = 0; f < frames; f++)
+            {
+                double t = f / (double)SR;
+                float l = 0f, r = 0f;
+                for (int n = 0; n < notes.Length; n++)
+                {
+                    double dt = t - starts[n];
+                    if (dt >= 0.0)
+                    {
+                        float env = (float)(Math.Min(1.0, dt / 0.004) * Math.Exp(-dt * 11.0));
+                        float tone = ((float)Math.Sin(2.0 * Math.PI * notes[n] * dt) * 0.55f
+                                    + (float)Math.Sin(2.0 * Math.PI * notes[n] * 2.0 * dt) * 0.24f * (float)Math.Exp(-dt * 18.0)
+                                    + (float)Math.Sin(2.0 * Math.PI * notes[n] * 3.0 * dt) * 0.10f * (float)Math.Exp(-dt * 26.0)) * env;
+                        float pan = (n == 0) ? 0.35f : ((n == 1) ? 0.50f : 0.65f);
+                        l += tone * (1.2f - pan);
+                        r += tone * (0.2f + pan);
+                    }
+                }
+                s[f * 2] = (float)Math.Tanh(l * 1.1f) * 0.80f;
+                s[f * 2 + 1] = (float)Math.Tanh(r * 1.1f) * 0.80f;
+            }
+            return s;
+        }
+
+        // Authentic Smart-Glasses POV Camera Capture Click + LED Record Pip
+        public static float[] GenMetaShutter()
+        {
+            int frames = (int)(SR * 0.22);
+            float[] s = new float[frames * 2];
+            var rnd = new Random(2026);
+            for (int f = 0; f < frames; f++)
+            {
+                double t = f / (double)SR;
+                float v = 0f;
+                // Crisp dual-blade shutter snap at 0.005s & 0.042s
+                if (t >= 0.005 && t < 0.030)
+                {
+                    double dt = t - 0.005;
+                    v += (((float)rnd.NextDouble() * 2f - 1f) * 0.85f + (float)Math.Sin(2.0 * Math.PI * 1920.0 * dt) * 0.35f) * (float)Math.Exp(-dt * 140.0);
+                }
+                if (t >= 0.042 && t < 0.068)
+                {
+                    double dt = t - 0.042;
+                    v += (((float)rnd.NextDouble() * 2f - 1f) * 0.72f + (float)Math.Sin(2.0 * Math.PI * 2480.0 * dt) * 0.30f) * (float)Math.Exp(-dt * 160.0);
+                }
+                // Sleek LED capture confirmation pip at 0.085s
+                if (t >= 0.085 && t < 0.19)
+                {
+                    double dt = t - 0.085;
+                    float env = (float)(Math.Min(1.0, dt / 0.003) * Math.Exp(-dt * 28.0));
+                    v += (float)Math.Sin(2.0 * Math.PI * 1760.0 * dt) * env * 0.34f;
+                }
+                v = (float)Math.Tanh(v * 1.3f) * 0.84f;
+                s[f * 2] = v; s[f * 2 + 1] = v;
+            }
+            return s;
+        }
+
+        // Nuclear 152 BPM Memphis Phonk 808 Cowbell Melody + Distorted Sub Bass + 32nd Trap Hi-Hat Drop!
+        public static float[] GenPhonkSlopDrop(double durSec = 2.15)
+        {
+            int frames = (int)(SR * durSec);
+            float[] s = new float[frames * 2];
+            var rnd = new Random(666808);
+            double stepSec = (60.0 / 152.0) / 4.0; // 16th note at 152 BPM (~98.7ms)
+            // Classic Memphis Phonk cowbell melody ratios (F# minor dark drift phonk riff)
+            double[] riffSemi = new double[] { 0, -99, 0, 3, -99, 7, 5, 3, 0, -99, 0, 10, 7, -99, 5, 3, 0, -99, 3, 5, 7, 10, -99, 7 };
+            double subPhase = 0.0;
+            double prevHat = 0.0;
+
+            for (int f = 0; f < frames; f++)
+            {
+                double t = f / (double)SR;
+                int stepIdx = (int)(t / stepSec);
+                double dt = t - stepIdx * stepSec;
+                int pat = stepIdx % riffSemi.Length;
+
+                float l = 0f, r = 0f;
+
+                // 1. Gritty TR-808 Phonk Cowbell (540 Hz + 800 Hz detuned metallic square harmonics)
+                double semi = riffSemi[pat];
+                if (semi > -50.0)
+                {
+                    double mult = Math.Pow(2.0, semi / 12.0);
+                    double f1 = 540.0 * mult;
+                    double f2 = 805.0 * mult;
+                    float sq1 = Math.Sin(2.0 * Math.PI * f1 * dt) >= 0 ? 1f : -1f;
+                    float sq2 = Math.Sin(2.0 * Math.PI * f2 * dt) >= 0 ? 1f : -1f;
+                    float cbEnv = (float)(Math.Min(1.0, dt / 0.002) * Math.Exp(-dt * 18.0));
+                    float cb = (sq1 * 0.55f + sq2 * 0.45f) * cbEnv * 0.42f;
+                    float panL = (pat % 2 == 0) ? 1.08f : 0.86f;
+                    float panR = (pat % 2 == 0) ? 0.86f : 1.08f;
+                    l += cb * panL; r += cb * panR;
+                }
+
+                // 2. Heavy distorted 808 Sub-Kick on beats 0, 6, 8, 14, 16
+                if (pat == 0 || pat == 6 || pat == 8 || pat == 14 || pat == 16)
+                {
+                    double kFreq = 41.2 + 95.0 * Math.Exp(-dt * 26.0);
+                    subPhase += 2.0 * Math.PI * kFreq / SR;
+                    float kEnv = (float)Math.Exp(-dt * 4.8);
+                    float k = (float)Math.Tanh(Math.Sin(subPhase) * 2.6) * kEnv * 0.72f;
+                    l += k; r += k;
+                }
+                else
+                {
+                    subPhase += 2.0 * Math.PI * 41.2 / SR;
+                }
+                if (subPhase > 6.283185307179586) subPhase -= 6.283185307179586;
+
+                // 3. Punchy Phonk Clap on steps 4, 12, 20
+                if ((pat == 4 || pat == 12 || pat == 20) && dt < 0.09)
+                {
+                    float cl = (((float)rnd.NextDouble() * 2f - 1f)) * (float)Math.Exp(-dt * 34.0) * 0.44f;
+                    l += cl; r += cl;
+                }
+
+                // 4. Crisp 16th/32nd trap hi-hat rolls
+                double hatDiv = (pat >= 14 && pat <= 15) ? (stepSec * 0.5) : stepSec;
+                double hDt = t % hatDiv;
+                if (hDt < 0.025)
+                {
+                    float nz = ((float)rnd.NextDouble() * 2f - 1f);
+                    float hp = nz - (float)prevHat;
+                    prevHat = nz * 0.85;
+                    float hat = hp * (float)Math.Exp(-hDt * 110.0) * 0.19f;
+                    l += hat * 0.9f; r += hat * 1.1f;
+                }
+
+                // Smooth fade out on final 140ms
+                float tailFade = (t > durSec - 0.14) ? (float)Math.Max(0.0, (durSec - t) / 0.14) : 1.0f;
+                s[f * 2] = (float)Math.Tanh(l * 1.35f) * 0.88f * tailFade;
+                s[f * 2 + 1] = (float)Math.Tanh(r * 1.35f) * 0.88f * tailFade;
+            }
+            return s;
+        }
+
+        // ULTRA META GLASSES HYPE SLOP EDIT:
+        // Meta AI Wake Chime -> POV Camera Shutter -> POV Smart-Glasses Temple-Mic EQ voice ->
+        // Hyper-accelerating stutter riser -> 110ms fakeout -> NUCLEAR PHONK 808 COWBELL + VINE BOOM +
+        // TRIPLE AIRHORN + Bass-Boosted Chopped/Screwed Drop -> Meta Capture Stop Pip!
+        public static float[] RenderMetaGlassesHypeSlop(float[] rawStereo)
+        {
+            if (rawStereo == null || rawStereo.Length < 7200) return TalkboySynth.Concat(GenMetaGlassesChime(), GenMetaShutter(), GenPhonkSlopDrop(1.9));
+
+            float[] clean = TalkboyDsp.AutoTrimSilence(rawStereo, 0.014f);
+            clean = TalkboyDsp.Process(clean, 0f, 1f, "normal", 1.0f, false, "all");
+            // Color setup like Ray-Ban Meta Glasses POV open-ear temple mic!
+            float[] povVoice = (float[])clean.Clone();
+            TalkboyDsp.ApplyHighPass(povVoice, 240.0, 0.75);
+            TalkboyDsp.ApplyLowPass(povVoice, 5400.0, 0.75);
+            TalkboyDsp.ApplyPeakingEq(povVoice, 3150.0, 1.2, 4.2);
+            SmoothSpeakProcessor.LevelRms(povVoice, 0.19f);
+
+            int totalF = povVoice.Length / 2;
+
+            // Locate loudest hype peak window for the stutter trap riser
+            int winF = Math.Min(totalF / 2, (int)(SR * 0.24));
+            int bestStart = Math.Max(0, totalF / 3);
+            double bestE = -1.0;
+            int step = Math.Max(480, winF / 6);
+            for (int st = totalF / 6; st + winF < totalF - winF / 3; st += step)
+            {
+                double e = 0;
+                for (int k = 0; k < winF; k += 8) e += povVoice[(st + k) * 2] * povVoice[(st + k) * 2];
+                if (e > bestE) { bestE = e; bestStart = st; }
+            }
+
+            // 1. Clean POV setup up to peak hype word (capped at 1.5s so the edit hits FAST!)
+            int introF = Math.Min((int)(SR * 1.50), Math.Max(2400, bestStart));
+            float[] intro = new float[introF * 2];
+            Array.Copy(povVoice, 0, intro, 0, introF * 2);
+
+            // 2. Accelerating pitch-climbing stutter trap build
+            float[] grain = new float[winF * 2];
+            Array.Copy(povVoice, bestStart * 2, grain, 0, winF * 2);
+            var riserParts = new List<float[]>();
+            int[] sliceMs = new int[] { 96, 96, 52, 52, 52, 26, 26, 26, 26, 22, 22 };
+            for (int r = 0; r < sliceMs.Length; r++)
+            {
+                float pitch = 1.0f + r * 0.068f;
+                int takeF = Math.Min(winF, (int)(SR * (sliceMs[r] / 1000.0) * pitch));
+                if (takeF < 480) continue;
+                float[] sub = new float[takeF * 2];
+                Array.Copy(grain, 0, sub, 0, takeF * 2);
+                riserParts.Add(TalkboyDsp.Process(sub, 0f, 1f, "normal", pitch, false, "all"));
+            }
+            float[] riser = TalkboySynth.Concat(riserParts.ToArray());
+
+            // 3. 105ms dead-air fakeout before the drop
+            float[] fakeout = TalkboySynth.Silence(0.105);
+
+            // 4. NUCLEAR PHONK DROP: Bass-boosted chopped/screwed (0.82x) vocal slammed over Memphis Phonk 808 + Vine Boom + Airhorn!
+            int remF = Math.Min((int)(SR * 1.65), Math.Max(4800, totalF - bestStart));
+            float[] remRaw = new float[remF * 2];
+            Array.Copy(clean, bestStart * 2, remRaw, 0, remF * 2);
+            float[] choppedVocal = TalkboyDsp.Process(remRaw, 0f, 1f, "deepfried", 0.82f, false, "all");
+            float[] phonkBeat = GenPhonkSlopDrop(2.15);
+            float[] boom = TalkboySynth.GenVineBoom();
+            float[] horn = TalkboySynth.GenAirhorn();
+
+            int dropF = phonkBeat.Length / 2;
+            float[] drop = new float[dropF * 2];
+            for (int f = 0; f < dropF; f++)
+            {
+                float l = phonkBeat[f * 2] * 0.72f;
+                float r = phonkBeat[f * 2 + 1] * 0.72f;
+                if (f * 2 + 1 < choppedVocal.Length)
+                {
+                    l += choppedVocal[f * 2] * 0.68f;
+                    r += choppedVocal[f * 2 + 1] * 0.68f;
+                }
+                if (f * 2 + 1 < boom.Length)
+                {
+                    l += boom[f * 2] * 0.56f;
+                    r += boom[f * 2 + 1] * 0.56f;
+                }
+                // Fire quick airhorn hype blast right at 0.02s into the drop!
+                int hf = f - 960;
+                if (hf >= 0 && hf * 2 + 1 < horn.Length)
+                {
+                    l += horn[hf * 2] * 0.34f;
+                    r += horn[hf * 2 + 1] * 0.34f;
+                }
+                drop[f * 2] = (float)Math.Tanh(l * 1.25f) * 0.94f;
+                drop[f * 2 + 1] = (float)Math.Tanh(r * 1.25f) * 0.94f;
+            }
+
+            return TalkboySynth.Concat(
+                GenMetaGlassesChime(),
+                GenMetaShutter(),
+                TalkboySynth.Silence(0.03),
+                intro,
+                riser,
+                fakeout,
+                drop,
+                GenMetaShutter()
+            );
+        }
+
         private static float[] CrossfadeConcat(float[] a, float[] b, int xfadeFrames)
         {
             int aF = a.Length / 2, bF = b.Length / 2;

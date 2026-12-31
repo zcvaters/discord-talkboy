@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -39,6 +40,7 @@ namespace DiscordTalkboy
         private DateTime _lastMultiKillFireUtc = DateTime.MinValue;
         private bool _wasSafeWindow = true;
         private bool _cfgInstalled = false;
+        private readonly List<string> _spectatedTeammates = new List<string>();
 
         public Action<Cs2GsiEventArgs> OnMatchEvent;
         public Action OnSafeChatWindow;
@@ -277,6 +279,15 @@ namespace DiscordTalkboy
                 {
                     name = GetStr(player, "name");
                     team = GetStr(player, "team").ToUpperInvariant();
+                    if (!isSelf && !string.IsNullOrWhiteSpace(name))
+                    {
+                        string cleanNm = name.Trim();
+                        if (cleanNm.Length >= 2 && cleanNm.Length <= 24 && !_spectatedTeammates.Any(x => string.Equals(x, cleanNm, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            _spectatedTeammates.Insert(0, cleanNm);
+                            while (_spectatedTeammates.Count > 8) _spectatedTeammates.RemoveAt(_spectatedTeammates.Count - 1);
+                        }
+                    }
                     var state = GetDict(player, "state");
                     if (state != null)
                     {
@@ -460,6 +471,7 @@ namespace DiscordTalkboy
                 d["lastEvent"] = LastEventDesc ?? "";
                 d["lastEventTime"] = LastEventTime ?? "";
                 d["safeToChat"] = !live || !IsAlive || RoundPhase == "freezetime" || RoundPhase == "over" || MapPhase != "live";
+                d["teammates"] = new List<string>(_spectatedTeammates);
                 return d;
             }
         }

@@ -20,7 +20,10 @@ const PARAKEET_TURBO_ONNX = path.join(MODELS_ROOT, 'sherpa-onnx-nemo-parakeet_td
 const PARAKEET_TURBO_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2';
 const PARAKEET_06B_ENC = path.join(MODELS_ROOT, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8', 'encoder.int8.onnx');
 const PARAKEET_06B_WGT = path.join(MODELS_ROOT, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8', 'encoder.int8.weights');
+const PYANNOTE_SEG_ONNX = path.join(MODELS_ROOT, 'sherpa-onnx-pyannote-segmentation-3-0', 'model.onnx');
+const PYANNOTE_SEG_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2';
 const STT_WORKER_SCRIPT = path.join(__dirname, 'stt-worker.mjs');
+const HF_LLM_MODEL = 'onnx-community/Qwen2.5-0.5B-Instruct';
 const WHISPER_FALLBACK_MODEL = 'onnx-community/whisper-tiny.en'; // ~380ms fast fallback (replaces 7900ms whisper-small.en!)
 
 // Local 100% Free Studio Kokoro-82M Voices (runs completely offline on CPU ONNX!)
@@ -64,7 +67,11 @@ let kokoroErr = '';
 // Isolated Parakeet TDT + CAM++ + CED-Tiny + DPDFNet2 worker (prevents Windows onnxruntime.dll collision with kokoro-js!)
 let sttWorker = null;
 let sttWorkerReady = false;
-let workerCaps = { hasSpeaker: false, hasTagger: false, hasDenoiser48: false };
+let workerCaps = { hasSpeaker: false, hasDiarizer: false, hasTagger: false, hasDenoiser48: false };
+let llmPipe = null;
+let llmPromise = null;
+let llmState = 'idle'; // idle | loading | ready | error
+let llmErr = '';
 let sttReqSeq = 1;
 let sttQueuedCount = 0;
 let lastWorkerRssMb = 0;
@@ -161,6 +168,22 @@ async function ensureTurboParakeetModel() {
   }
 }
 
+async function ensurePyannoteModel() {
+  if (hasFileAtLeast(PYANNOTE_SEG_ONNX, 4 * 1024 * 1024)) return true;
+  try {
+    fs.mkdirSync(MODELS_ROOT, { recursive: true });
+    const tarPath = path.join(MODELS_ROOT, 'pyannote-seg-3-0.tar.bz2');
+    console.log('[AI-DAEMON] Auto-downloading PyAnnote Segmentation 3.0 (~6 MB) for neural speaker diarization...');
+    await runCmdAsync('curl.exe', ['-fSL', '--retry', '2', '-o', tarPath, PYANNOTE_SEG_URL], MODELS_ROOT);
+    await runCmdAsync('tar.exe', ['-xjf', tarPath, '-C', MODELS_ROOT], MODELS_ROOT);
+    try { fs.unlinkSync(tarPath); } catch {}
+    return hasFileAtLeast(PYANNOTE_SEG_ONNX, 4 * 1024 * 1024);
+  } catch (e) {
+    console.error('[AI-DAEMON] PyAnnote auto-download skipped:', e.message || e);
+    return false;
+  }
+}
+
 function startParakeetWorker() {
   return new Promise((resolve, reject) => {
     const sherpaWinDir = path.join(__dirname, 'node_modules', 'sherpa-onnx-win-x64');
@@ -200,6 +223,7 @@ function startParakeetWorker() {
         lastParakeetErr = '';
         workerCaps = {
           hasSpeaker: !!msg.hasSpeaker,
+          hasDiarizer: !!msg.hasDiarizer,
           hasTagger: !!msg.hasTagger,
           hasDenoiser48: !!msg.hasDenoiser48,
         };
@@ -263,11 +287,13 @@ async function ensureStt() {
   sttState = 'loading';
   sttErr = '';
   sttPromise = (async () => {
-    // 1. Primary: Isolated native C++ NVIDIA Parakeet 110M Turbo (~70-170ms, 315 MB RAM!) or 0.6B v2 worker
+    // 1. Primary: Isolated native C++ NVIDIA Parakeet TDT 0.6B v2 (best accuracy + punctuation + TDT word timings!)
+    //    Falls back to 110M Turbo CTC only if 0.6B v2 is absent.
     if (!parakeetDisabled && fs.existsSync(STT_WORKER_SCRIPT)) {
-      await ensureTurboParakeetModel();
+      const has06B = hasFileAtLeast(PARAKEET_06B_ENC, 40 * 1024 * 1024) && hasFileAtLeast(PARAKEET_06B_WGT, 550 * 1024 * 1024);
+      if (!has06B) await ensureTurboParakeetModel();
+      await ensurePyannoteModel();
       const hasTurbo = hasFileAtLeast(PARAKEET_TURBO_ONNX, 125 * 1024 * 1024);
-      const has06B = hasFileAtLeast(PARAKEET_06B_ENC, 40 * 1024 * 1024) && hasFileAtLeast(PARAKEET_06B_WGT, 600 * 1024 * 1024);
       if (hasTurbo || has06B) {
         try {
           await startParakeetWorker();
@@ -310,8 +336,8 @@ async function ensureStt() {
 let workerStartedAt = Date.now();
 
 function maybeRecycleWorkerIfBloated() {
-  // Baseline RSS for 0.6B Parakeet TDT + CAM++ + CED-Tiny is ~810 MB; only recycle if native arena grows >1220 MB after >=20 min
-  if (recyclingWorker || lastWorkerRssMb < 1220 || (Date.now() - workerStartedAt) < 20 * 60 * 1000 || sttQueuedCount > 0 || sttPending.size > 0 || !sttWorker) return;
+  // Baseline RSS for 0.6B Parakeet TDT + CAM++ + CED-Tiny is ~900-1100 MB; only recycle if native arena grows >1450 MB after >=20 min
+  if (recyclingWorker || lastWorkerRssMb < 1450 || (Date.now() - workerStartedAt) < 20 * 60 * 1000 || sttQueuedCount > 0 || sttPending.size > 0 || !sttWorker) return;
   recyclingWorker = true;
   const old = sttWorker;
   sttWorker = null;
@@ -375,6 +401,77 @@ function runSttInference(rawBuf, fullAnalysis = false) {
     };
     sttQueue = sttQueue.then(() => execFallback().then(resolve, reject), () => execFallback().then(resolve, reject));
   });
+}
+
+async function ensureLocalLlm() {
+  if (llmPipe) return llmPipe;
+  if (llmPromise) return llmPromise;
+  llmState = 'loading';
+  llmErr = '';
+  llmPromise = (async () => {
+    try {
+      const { pipeline } = await import('@huggingface/transformers');
+      const inst = await pipeline('text-generation', HF_LLM_MODEL, {
+        dtype: 'q4',
+        device: 'cpu',
+        session_options: { intraOpNumThreads: 3 },
+      });
+      llmPipe = inst;
+      llmState = 'ready';
+      if (typeof global.gc === 'function') { try { global.gc(); } catch {} }
+      console.log(`[AI-DAEMON] HuggingFace ${HF_LLM_MODEL} (q4 CPU ONNX) READY`);
+      return llmPipe;
+    } catch (e) {
+      llmState = 'error';
+      llmErr = e.message || String(e);
+      llmPromise = null;
+      console.error('[AI-DAEMON] Local LLM load error:', llmErr);
+      return null;
+    }
+  })();
+  return llmPromise;
+}
+
+async function generateComedyWithLlm(mode, topic, quote, mapName) {
+  const pipe = await ensureLocalLlm();
+  if (!pipe) return null;
+  const ctx = [
+    mapName ? `CS2 map: ${mapName}.` : 'Game: Counter-Strike 2.',
+    quote ? `Teammate just said: "${String(quote).slice(0, 90)}".` : '',
+    topic ? `Topic: ${String(topic).slice(0, 80)}.` : '',
+  ].filter(Boolean).join(' ');
+
+  if (mode === 'skit') {
+    const msgs = [
+      { role: 'system', content: 'Write a funny 2-line Counter-Strike 2 voice chat exchange between A and B. Short, punchy, deadpan, under 18 words per line. Output ONLY two lines starting with "A:" and "B:".' },
+      { role: 'user', content: ctx || 'Topic: whiffed an easy AWP shot in CS2' },
+    ];
+    const out = await pipe(msgs, { max_new_tokens: 70, temperature: 0.85, do_sample: true, return_full_text: false });
+    const gen = out && out[0] && out[0].generated_text;
+    const txt = typeof gen === 'string' ? gen : (Array.isArray(gen) ? String(gen[gen.length - 1]?.content || '') : '');
+    const lines = [];
+    for (const rawLn of txt.split(/\r?\n/)) {
+      const m = rawLn.trim().match(/^([AB])\s*[:\-]\s*(.+)$/i);
+      if (m) lines.push({ speaker: m[1].toUpperCase(), text: m[2].replace(/^["']|["']$/g, '').trim() });
+    }
+    if (lines.length >= 2) {
+      return { ok: true, source: HF_LLM_MODEL, cA: 'michael', cB: 'fenrir', style: 'natural', gap: -20, lines: lines.slice(0, 3) };
+    }
+    return null;
+  }
+
+  const msgs = [
+    { role: 'system', content: 'You are a deadpan sarcastic CS2 teammate. Reply with ONE brutal funny comeback under 16 words. No hashtags, no quotes, no emojis.' },
+    { role: 'user', content: ctx || 'Topic: whiffed AWP shot in CS2' },
+  ];
+  const out = await pipe(msgs, { max_new_tokens: 36, temperature: 0.85, do_sample: true, return_full_text: false });
+  const gen = out && out[0] && out[0].generated_text;
+  let txt = typeof gen === 'string' ? gen : (Array.isArray(gen) ? String(gen[gen.length - 1]?.content || '') : '');
+  txt = txt.split(/\r?\n/)[0].replace(/^["'\s]+|["'\s]+$/g, '').trim();
+  if (txt.length >= 8 && txt.length <= 140) {
+    return { ok: true, source: HF_LLM_MODEL, text: txt };
+  }
+  return null;
 }
 
 async function ensureMiniLm() {
@@ -564,7 +661,11 @@ const server = http.createServer(async (req, res) => {
         workerRssMb: lastWorkerRssMb,
         daemonRssMb: Math.round(process.memoryUsage().rss / 1048576),
         miniLm: miniLmState === 'idle' ? 'ready' : miniLmState,
+        llm: llmState === 'idle' ? 'ready' : llmState,
+        llmLoaded: llmState === 'ready',
+        llmModel: HF_LLM_MODEL,
         speakerCamPP: workerCaps.hasSpeaker ? 'ready' : 'offline',
+        diarizer: workerCaps.hasDiarizer ? 'ready' : 'offline',
         audioTagger: workerCaps.hasTagger ? 'ready' : 'offline',
         denoiser48: workerCaps.hasDenoiser48 ? 'ready' : 'offline',
       }));
@@ -640,8 +741,30 @@ const server = http.createServer(async (req, res) => {
         screamProb: out.screamProb || 0,
         sighProb: out.sighProb || 0,
         singProb: out.singProb || 0,
+        diarization: out.diarization || null,
         ms: out.ms || 0,
       }));
+      return;
+    }
+
+    if (u.pathname === '/diarize' && req.method === 'POST') {
+      const raw = await readBody(req, 4 * 1024 * 1024);
+      const out = await callSttWorker({ type: 'diarize', pcmBase64: raw.toString('base64') }, 12000);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, ...out }));
+      return;
+    }
+
+    if (u.pathname === '/generate-comedy' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req, 32 * 1024)).toString('utf8').replace(/^\uFEFF/, ''));
+      const result = await generateComedyWithLlm(body.mode || 'roast', body.topic || '', body.quote || '', body.map || '');
+      if (result) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(result));
+      } else {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: llmErr || 'LLM unavailable' }));
+      }
       return;
     }
 

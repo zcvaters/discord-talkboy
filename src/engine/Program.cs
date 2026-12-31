@@ -47,6 +47,7 @@ namespace DiscordTalkboy
             Reg(21, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.J); // Instant Ghost Discord Crossed-VC Stranger Invader!
             Reg(22, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.K); // Instant Active-Game Lore Comms Roast (CS2 / Deadlock / Halo / etc.)!
             Reg(23, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.T); // Instant Leak Last Discord Quote Straight Into CS2 [ALL] Chat!
+            Reg(24, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.U); // Instant ULTRA META GLASSES HYPE SLOP Phonk Edit!
         }
 
         private void Reg(int id, uint mod, uint vk) { if (RegisterHotKey(Handle, id, mod, vk)) _ids.Add(id); }
@@ -82,6 +83,7 @@ namespace DiscordTalkboy
                         else if (id == 21) _audio.RunGhostDiscordInvader("crossed", false, false);
                         else if (id == 22) _audio.RunActiveGameLoreEcho(null, false, null, false, false);
                         else if (id == 23) _audio.SendLiveOrLatestQuoteToCs2Chat();
+                        else if (id == 24) _audio.MemeCutLivePhrase("metaglasses", false, false);
                     }
                     catch { }
                 });
@@ -219,6 +221,11 @@ namespace DiscordTalkboy
                 if (path == "/api/phrases") { WriteJson(resp, _audio.GetPhrasesSnapshot()); return; }
                 if (path == "/api/autoclips") { WriteJson(resp, _audio.GetAutoClipsSnapshot()); return; }
                 if (path == "/api/cs2chat") { WriteJson(resp, _audio.Cs2Chat.GetSnapshot()); return; }
+                if (path == "/api/vault/status")
+                {
+                    WriteJson(resp, _audio.Vault != null ? _audio.Vault.GetStatsSnapshot(_audio.Speakers) : new Dictionary<string, object> { { "ok", false } });
+                    return;
+                }
                 if (path == "/api/cs2/gsi" && string.Equals(req.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
                 {
                     WriteJson(resp, _audio.Cs2Gsi != null ? _audio.Cs2Gsi.GetSnapshot() : new Dictionary<string, object> { { "live", false } });
@@ -252,7 +259,7 @@ namespace DiscordTalkboy
                     return;
                 }
                 if (path == "/api/lore") { WriteJson(resp, _audio.GetGameLoreSnapshot()); return; }
-                if (path == "/api/speakers") { WriteJson(resp, _audio.Speakers.GetSnapshot()); return; }
+                if (path == "/api/speakers") { WriteJson(resp, _audio.GetEnrichedSpeakersSnapshot()); return; }
                 if (path == "/api/triggers") { WriteJson(resp, _audio.Triggers.GetSnapshot()); return; }
                 if (path == "/api/update/status") { WriteJson(resp, _audio.Updater.GetSnapshot()); return; }
                 if (path == "/api/devices")
@@ -351,6 +358,11 @@ namespace DiscordTalkboy
                     WriteJson(resp, _audio.EnableCs2TrollsOnly());
                     return;
                 }
+                if (path == "/api/meta/slop-mode")
+                {
+                    WriteJson(resp, _audio.EnableUltraMetaSlopMode(req.QueryString["mic"] == "1"));
+                    return;
+                }
                 if (path == "/api/cs2/next-quote")
                 {
                     WriteJson(resp, _audio.SendNextQueuedCs2Quote());
@@ -359,6 +371,54 @@ namespace DiscordTalkboy
                 if (path == "/api/cs2/roast-stats")
                 {
                     WriteJson(resp, _audio.SendLiveStatRoastToCs2Chat(req.QueryString["channel"]));
+                    return;
+                }
+                if (path == "/api/cs2/callout")
+                {
+                    string txt = req.QueryString["text"];
+                    if (string.IsNullOrEmpty(txt) && req.ContentLength64 > 0)
+                        using (var sr = new StreamReader(req.InputStream, Encoding.UTF8)) txt = sr.ReadToEnd();
+                    WriteJson(resp, _audio.PlayQuickCs2Callout(txt, req.QueryString["monitorOnly"] == "1"));
+                    return;
+                }
+                if (path == "/api/vault/backfill")
+                {
+                    WriteJson(resp, _audio.BackfillAutoClipsIntoVault());
+                    return;
+                }
+                if (path == "/api/vault/config")
+                {
+                    if (req.QueryString["auto"] != null) _audio.VaultAutoArchive = req.QueryString["auto"] == "1";
+                    _audio.SaveSettings();
+                    WriteJson(resp, _audio.Vault != null ? _audio.Vault.GetStatsSnapshot(_audio.Speakers) : new Dictionary<string, object> { { "ok", true } });
+                    return;
+                }
+                if (path == "/api/vault/wipe-speaker")
+                {
+                    int n = _audio.Vault != null ? _audio.Vault.WipeSpeaker(req.QueryString["id"]) : 0;
+                    var vs = _audio.Vault != null ? _audio.Vault.GetStatsSnapshot(_audio.Speakers) : new Dictionary<string, object>();
+                    vs["removed"] = n;
+                    _audio.LastActionMsg = string.Format("Wiped {0} vaulted clips for speaker.", n);
+                    WriteJson(resp, vs);
+                    return;
+                }
+                if (path == "/api/vault/clear")
+                {
+                    int n = _audio.Vault != null ? _audio.Vault.ClearAll() : 0;
+                    var vs = _audio.Vault != null ? _audio.Vault.GetStatsSnapshot(_audio.Speakers) : new Dictionary<string, object>();
+                    vs["removed"] = n;
+                    _audio.LastActionMsg = string.Format("Cleared {0} clips from Persistent Word Vault.", n);
+                    WriteJson(resp, vs);
+                    return;
+                }
+                if (path == "/api/smooth/live")
+                {
+                    WriteJson(resp, _audio.SmoothSpeakLivePhrase(req.QueryString["clean"] == "1", req.QueryString["monitorOnly"] == "1", req.QueryString["loadOnly"] == "1"));
+                    return;
+                }
+                if (path == "/api/smooth/clip")
+                {
+                    WriteJson(resp, _audio.SmoothSpeakClip(req.QueryString["source"] ?? "autoclip", req.QueryString["file"], req.QueryString["clean"] == "1", req.QueryString["monitorOnly"] == "1", req.QueryString["loadOnly"] == "1"));
                     return;
                 }
                 if (path == "/api/cs2chat/send")
@@ -397,7 +457,7 @@ namespace DiscordTalkboy
                     if (req.QueryString["cs2Style"] != null)
                     {
                         string cs = req.QueryString["cs2Style"].Trim().ToLowerInvariant();
-                        if (cs == "discord" || cs == "raw" || cs == "attribution" || cs == "radio" || cs == "caught") _audio.Cs2ChatStyle = cs;
+                        if (cs == "discord" || cs == "raw" || cs == "attribution" || cs == "radio" || cs == "caught" || cs == "metaglasses") _audio.Cs2ChatStyle = cs;
                     }
                     if (req.QueryString["cs2Self"] != null) _audio.Cs2ChatIncludeSelf = req.QueryString["cs2Self"] == "1";
                     if (req.QueryString["cs2Filter"] != null) _audio.Cs2ChatFilter = req.QueryString["cs2Filter"] == "1";
@@ -416,7 +476,7 @@ namespace DiscordTalkboy
                     if (req.QueryString["echoMode"] != null)
                     {
                         string em = req.QueryString["echoMode"].Trim().ToLowerInvariant();
-                        if (em == "smart" || em == "lore" || em == "cs2" || em == "cuts" || em == "slow") _audio.AutoEchoMode = em;
+                        if (em == "smart" || em == "lore" || em == "cs2" || em == "slop" || em == "cuts" || em == "slow") _audio.AutoEchoMode = em;
                     }
                     if (req.QueryString["voiceSource"] != null)
                     {
@@ -487,7 +547,22 @@ namespace DiscordTalkboy
 
                 if (path == "/api/speakers/rename")
                 {
-                    WriteJson(resp, _audio.Speakers.RenameSpeaker(req.QueryString["id"], req.QueryString["name"])); return;
+                    WriteJson(resp, _audio.RenameSpeakerAndSync(req.QueryString["id"], req.QueryString["name"])); return;
+                }
+
+                if (path == "/api/speakers/merge")
+                {
+                    WriteJson(resp, _audio.MergeSpeakers(req.QueryString["from"], req.QueryString["into"])); return;
+                }
+
+                if (path == "/api/speakers/consolidate")
+                {
+                    WriteJson(resp, _audio.ConsolidateSpeakers()); return;
+                }
+
+                if (path == "/api/speakers/preview")
+                {
+                    WriteJson(resp, _audio.PreviewSpeakerVoice(req.QueryString["id"])); return;
                 }
 
                 if (path == "/api/speakers/recluster")

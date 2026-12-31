@@ -13,6 +13,40 @@ namespace DiscordTalkboy
         private const int SR = 48000;
         private const int HOP = 480; // 10ms pitch analysis hop
 
+        // Public helper: estimates median voiced fundamental pitch (Hz) of a real speech clip (for seamless Word-Chop pitch matching!)
+        public static float EstimateMedianPitchHz(float[] stereo48k)
+        {
+            if (stereo48k == null || stereo48k.Length < 4800) return 0f;
+            int n = stereo48k.Length / 2;
+            float[] mono = new float[n];
+            for (int i = 0; i < n; i++) mono[i] = (stereo48k[i * 2] + stereo48k[i * 2 + 1]) * 0.5f;
+            float[] f0; bool[] voiced;
+            float med = TrackPitchAutocorr(mono, out f0, out voiced);
+            int vCount = 0;
+            for (int i = 0; i < voiced.Length; i++) if (voiced[i]) vCount++;
+            return (vCount >= 3 && med >= 75f && med <= 380f) ? med : 0f;
+        }
+
+        // Public helper: gently shifts a real speech segment's pitch by `ratio` (clamped to +/-3 semitones)
+        // using epoch-locked TD-PSOLA so formants stay 100% natural and spliced clips match intonation seamlessly!
+        public static float[] PitchMatchSegment(float[] stereo48k, float ratio)
+        {
+            if (stereo48k == null || stereo48k.Length < 4800) return stereo48k ?? new float[0];
+            float clamped = Math.Max(0.84f, Math.Min(1.19f, ratio)); // +/- 3 semitones max
+            if (Math.Abs(clamped - 1.0f) < 0.025f) return stereo48k;
+            int n = stereo48k.Length / 2;
+            float[] mono = new float[n];
+            for (int i = 0; i < n; i++) mono[i] = (stereo48k[i * 2] + stereo48k[i * 2 + 1]) * 0.5f;
+            float[] f0; bool[] voiced;
+            TrackPitchAutocorr(mono, out f0, out voiced);
+            float[] target = new float[f0.Length];
+            for (int i = 0; i < f0.Length; i++) target[i] = voiced[i] ? (f0[i] * clamped) : 0f;
+            float[] shifted = TdPsolaAutoTune(mono, f0, voiced, target);
+            float[] outStereo = new float[shifted.Length * 2];
+            for (int i = 0; i < shifted.Length; i++) { outStereo[i * 2] = shifted[i]; outStereo[i * 2 + 1] = shifted[i]; }
+            return outStereo;
+        }
+
         public static float[] RenderSong(float[] rawStereo48k, List<Dictionary<string, object>> words, string style)
         {
             if (rawStereo48k == null || rawStereo48k.Length < 4800) return rawStereo48k ?? new float[0];

@@ -837,6 +837,13 @@ namespace DiscordTalkboy
         {
             string m = (autoEchoMode ?? "smart").Trim().ToLowerInvariant();
             if (m == "slow" || m == "talkboy") return "talkboy";
+            if (m == "slop" || m == "metaglasses")
+            {
+                int r = NextInt(100);
+                if (r < 60) return "metaglasses";
+                if (r < 84) return "brainrot";
+                return (durSec >= 1.2) ? "whatchasay" : "caught4k";
+            }
             if (m == "lore" || m == "cs2")
             {
                 // Alternate between Real-Voice + Authentic Game Audio Sting (HEV / C4 / Flashbang / Vote-Kick / Defuse / AWP) and 1.5s Iconic Game Line!
