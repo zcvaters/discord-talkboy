@@ -3223,8 +3223,8 @@ async function pollLocalAiDaemon() {
     const el = document.getElementById('aiEngineStatus');
     const dot = document.getElementById('aiDot');
     const sb = document.getElementById('aiSettingsBadge');
-    const isParakeet = (a.sttEngine === 'parakeet-tdt-0.6b-v2');
-    const sttLabel = isParakeet ? 'Parakeet TDT' : 'Whisper Small';
+    const isParakeet = String(a && a.sttEngine || '').startsWith('parakeet');
+    const sttLabel = (a && a.sttEngine === 'parakeet-110m-turbo') ? 'Parakeet Turbo' : (isParakeet ? 'Parakeet TDT' : 'Whisper Tiny');
     const fullStack = (a.kokoro === 'ready' && a.whisper === 'ready' && a.miniLm === 'ready' && a.speakerCamPP === 'ready');
     let txt = 'Free Neural AI', cls = 'dot violet';
     if (!a || a.ok === false) { txt = 'AI Starting...'; cls = 'dot amber'; }

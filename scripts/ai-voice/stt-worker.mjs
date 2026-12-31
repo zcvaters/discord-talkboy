@@ -6,16 +6,25 @@ import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const MODELS_DIR = path.join(__dirname, 'models');
-const PARAKEET_DIR = path.join(MODELS_DIR, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8');
-const SPK_MODEL = path.join(MODELS_DIR, 'wespeaker_en_voxceleb_CAM++_LM.onnx');
-const CED_DIR = path.join(MODELS_DIR, 'sherpa-onnx-ced-tiny-audio-tagging-2024-04-19');
-const DPDF48_MODEL = path.join(MODELS_DIR, 'dpdfnet2_48khz_hr.onnx');
+try { process.chdir(__dirname); } catch {}
 
-// Always yield CPU priority to foreground games (cs2.exe, Deadlock, Halo, etc.) so 0% FPS drop ever occurs!
-try {
-  os.setPriority(process.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
-} catch {}
+// Prepend bundled sherpa-onnx-win-x64 directory so Windows loads ONNX Runtime 1.28.2 instead of System32\onnxruntime.dll (1.17)
+const SHERPA_WIN_DIR = path.join(__dirname, 'node_modules', 'sherpa-onnx-win-x64');
+if (fs.existsSync(SHERPA_WIN_DIR)) {
+  process.env.PATH = `${SHERPA_WIN_DIR};${process.env.PATH || ''}`;
+}
+
+// Use relative ASCII paths from __dirname so native C++ std::ifstream works even on Windows usernames with Unicode characters!
+const MODELS_DIR = './models';
+const PARAKEET_TURBO_DIR = `${MODELS_DIR}/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8`;
+const PARAKEET_06B_DIR = `${MODELS_DIR}/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`;
+const SPK_MODEL = `${MODELS_DIR}/wespeaker_en_voxceleb_CAM++_LM.onnx`;
+const CED_DIR = `${MODELS_DIR}/sherpa-onnx-ced-tiny-audio-tagging-2024-04-19`;
+const DPDF48_MODEL = `${MODELS_DIR}/dpdfnet2_48khz_hr.onnx`;
+const STT_THREADS = Math.min(4, Math.max(2, Math.floor(((os.cpus() && os.cpus().length) || 6) / 3)));
+
+// NOTE: Keep normal scheduling priority so Windows 11 Intel ThreadDirector does NOT banish ONNX onto 1.8GHz E-cores (7900ms lag)!
+let activeEngineName = 'parakeet-110m-turbo';
 
 let sherpa = null;
 let recognizer = null;
@@ -34,33 +43,64 @@ function maybeRunGc() {
   }
 }
 
-function initModels() {
-  const encPath = path.join(PARAKEET_DIR, 'encoder.int8.onnx');
-  const decPath = path.join(PARAKEET_DIR, 'decoder.int8.onnx');
-  const joiPath = path.join(PARAKEET_DIR, 'joiner.int8.onnx');
-  const tokPath = path.join(PARAKEET_DIR, 'tokens.txt');
+function hasValidFile(p, minBytes) {
+  try {
+    const st = fs.statSync(p);
+    return st.isFile() && st.size >= minBytes;
+  } catch {
+    return false;
+  }
+}
 
-  if (!fs.existsSync(encPath) || !fs.existsSync(decPath) || !fs.existsSync(joiPath) || !fs.existsSync(tokPath)) {
-    throw new Error('Parakeet TDT v2 model files not found in ' + PARAKEET_DIR);
+function initModels() {
+  const turboModel = `${PARAKEET_TURBO_DIR}/model.int8.onnx`;
+  const turboTokens = `${PARAKEET_TURBO_DIR}/tokens.txt`;
+
+  const enc06 = `${PARAKEET_06B_DIR}/encoder.int8.onnx`;
+  const wgt06 = `${PARAKEET_06B_DIR}/encoder.int8.weights`;
+  const dec06 = `${PARAKEET_06B_DIR}/decoder.int8.onnx`;
+  const joi06 = `${PARAKEET_06B_DIR}/joiner.int8.onnx`;
+  const tok06 = `${PARAKEET_06B_DIR}/tokens.txt`;
+
+  const useTurbo = hasValidFile(turboModel, 125 * 1024 * 1024) && hasValidFile(turboTokens, 4000);
+  const use06B = !useTurbo &&
+    hasValidFile(enc06, 40 * 1024 * 1024) &&
+    hasValidFile(wgt06, 600 * 1024 * 1024) &&
+    hasValidFile(dec06, 6 * 1024 * 1024) &&
+    hasValidFile(joi06, 1 * 1024 * 1024) &&
+    hasValidFile(tok06, 4000);
+
+  if (!useTurbo && !use06B) {
+    throw new Error('Parakeet int8 ONNX model files missing or incomplete in ' + path.resolve(MODELS_DIR));
   }
 
   sherpa = require('sherpa-onnx-node');
-  // Cap to 2 background threads so 6-core gaming CPUs keep 4+ full cores completely uncontested for CS2!
-  recognizer = new sherpa.OfflineRecognizer({
-    featConfig: { sampleRate: 16000, featureDim: 80 },
-    modelConfig: {
-      transducer: {
-        encoder: encPath,
-        decoder: decPath,
-        joiner: joiPath,
+  if (useTurbo) {
+    activeEngineName = 'parakeet-110m-turbo';
+    recognizer = new sherpa.OfflineRecognizer({
+      featConfig: { sampleRate: 16000, featureDim: 80 },
+      modelConfig: {
+        nemoCtc: { model: turboModel },
+        tokens: turboTokens,
+        numThreads: STT_THREADS,
+        provider: 'cpu',
+        debug: 0,
       },
-      tokens: tokPath,
-      numThreads: 2,
-      provider: 'cpu',
-      debug: 0,
-      modelType: 'nemo_transducer',
-    },
-  });
+    });
+  } else {
+    activeEngineName = 'parakeet-tdt-0.6b-v2';
+    recognizer = new sherpa.OfflineRecognizer({
+      featConfig: { sampleRate: 16000, featureDim: 80 },
+      modelConfig: {
+        transducer: { encoder: enc06, decoder: dec06, joiner: joi06 },
+        tokens: tok06,
+        numThreads: STT_THREADS,
+        provider: 'cpu',
+        debug: 0,
+        modelType: 'nemo_transducer',
+      },
+    });
+  }
 
   if (fs.existsSync(SPK_MODEL)) {
     try {
@@ -251,7 +291,7 @@ try {
   if (process.send) {
     process.send({
       type: 'ready',
-      engine: 'parakeet-tdt-0.6b-v2',
+      engine: activeEngineName,
       hasSpeaker: !!speakerExtractor,
       hasTagger: !!audioTagger,
       hasDenoiser48: fs.existsSync(DPDF48_MODEL),

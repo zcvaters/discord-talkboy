@@ -2,7 +2,7 @@ import http from 'http';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { fork } from 'child_process';
+import { fork, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
@@ -15,9 +15,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const PORT = 42070;
 const MAX_BODY_BYTES = 10 * 1024 * 1024; // 10 MB hard cap
-const PARAKEET_ENC = path.join(__dirname, 'models', 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8', 'encoder.int8.onnx');
+const MODELS_ROOT = path.join(__dirname, 'models');
+const PARAKEET_TURBO_ONNX = path.join(MODELS_ROOT, 'sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8', 'model.int8.onnx');
+const PARAKEET_TURBO_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2';
+const PARAKEET_06B_ENC = path.join(MODELS_ROOT, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8', 'encoder.int8.onnx');
+const PARAKEET_06B_WGT = path.join(MODELS_ROOT, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8', 'encoder.int8.weights');
 const STT_WORKER_SCRIPT = path.join(__dirname, 'stt-worker.mjs');
-const WHISPER_FALLBACK_MODEL = 'onnx-community/whisper-small.en';
+const WHISPER_FALLBACK_MODEL = 'onnx-community/whisper-tiny.en'; // ~380ms fast fallback (replaces 7900ms whisper-small.en!)
 
 // Local 100% Free Studio Kokoro-82M Voices (runs completely offline on CPU ONNX!)
 const KOKORO_VOICES = {
@@ -67,6 +71,7 @@ let lastWorkerRssMb = 0;
 let recyclingWorker = false;
 let parakeetCrashCount = 0;
 let parakeetDisabled = false;
+let lastParakeetErr = '';
 const sttPending = new Map();
 
 // Warm HuggingFace Xenova/all-MiniLM-L6-v2 (q8 CPU ONNX, ~3ms/quote) semantic clapback & hypocrisy matcher
@@ -122,9 +127,50 @@ async function ensureKokoro() {
   return kokoroPromise;
 }
 
+function hasFileAtLeast(p, minBytes) {
+  try {
+    const st = fs.statSync(p);
+    return st.isFile() && st.size >= minBytes;
+  } catch {
+    return false;
+  }
+}
+
+function runCmdAsync(cmd, args, cwd) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { cwd, windowsHide: true, stdio: 'ignore' });
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve(true) : reject(new Error(`${cmd} exited with code ${code}`))));
+  });
+}
+
+// Auto-provisions the 99.5 MB (<90ms, 315 MB RAM) Parakeet 110M Turbo int8 model on existing installs automatically!
+async function ensureTurboParakeetModel() {
+  if (hasFileAtLeast(PARAKEET_TURBO_ONNX, 125 * 1024 * 1024)) return true;
+  try {
+    fs.mkdirSync(MODELS_ROOT, { recursive: true });
+    const tarPath = path.join(MODELS_ROOT, 'parakeet-110m-turbo.tar.bz2');
+    console.log('[AI-DAEMON] Auto-downloading Parakeet 110M Turbo int8 (~99 MB, <100ms dictation)...');
+    await runCmdAsync('curl.exe', ['-fSL', '--retry', '2', '-o', tarPath, PARAKEET_TURBO_URL], MODELS_ROOT);
+    await runCmdAsync('tar.exe', ['-xjf', tarPath, '-C', MODELS_ROOT], MODELS_ROOT);
+    try { fs.unlinkSync(tarPath); } catch {}
+    return hasFileAtLeast(PARAKEET_TURBO_ONNX, 125 * 1024 * 1024);
+  } catch (e) {
+    console.error('[AI-DAEMON] Turbo model auto-download skipped:', e.message || e);
+    return false;
+  }
+}
+
 function startParakeetWorker() {
   return new Promise((resolve, reject) => {
+    const sherpaWinDir = path.join(__dirname, 'node_modules', 'sherpa-onnx-win-x64');
+    const childEnv = {
+      ...process.env,
+      PATH: fs.existsSync(sherpaWinDir) ? `${sherpaWinDir};${process.env.PATH || ''}` : (process.env.PATH || ''),
+    };
     const child = fork(STT_WORKER_SCRIPT, [], {
+      cwd: __dirname,
+      env: childEnv,
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       execArgv: ['--expose-gc', '--max-old-space-size=1024'],
     });
@@ -150,6 +196,8 @@ function startParakeetWorker() {
         clearTimeout(timer);
         sttWorker = child;
         sttWorkerReady = true;
+        sttEngineName = msg.engine || 'parakeet-110m-turbo';
+        lastParakeetErr = '';
         workerCaps = {
           hasSpeaker: !!msg.hasSpeaker,
           hasTagger: !!msg.hasTagger,
@@ -215,16 +263,23 @@ async function ensureStt() {
   sttState = 'loading';
   sttErr = '';
   sttPromise = (async () => {
-    // 1. Primary: Isolated native C++ NVIDIA Parakeet TDT 0.6B v2 (int8) worker (~110-450ms, #1 English WER!)
-    if (!parakeetDisabled && fs.existsSync(PARAKEET_ENC) && fs.existsSync(STT_WORKER_SCRIPT)) {
-      try {
-        await startParakeetWorker();
-        sttEngineName = 'parakeet-tdt-0.6b-v2';
-        sttState = 'ready';
-        console.log('[AI-DAEMON] NVIDIA Parakeet TDT 0.6B v2 (isolated worker) READY');
-        return true;
-      } catch (e) {
-        console.error('[AI-DAEMON] Parakeet worker failed, falling back to Whisper Small:', e.message || e);
+    // 1. Primary: Isolated native C++ NVIDIA Parakeet 110M Turbo (~70-170ms, 315 MB RAM!) or 0.6B v2 worker
+    if (!parakeetDisabled && fs.existsSync(STT_WORKER_SCRIPT)) {
+      await ensureTurboParakeetModel();
+      const hasTurbo = hasFileAtLeast(PARAKEET_TURBO_ONNX, 125 * 1024 * 1024);
+      const has06B = hasFileAtLeast(PARAKEET_06B_ENC, 40 * 1024 * 1024) && hasFileAtLeast(PARAKEET_06B_WGT, 600 * 1024 * 1024);
+      if (hasTurbo || has06B) {
+        try {
+          await startParakeetWorker();
+          sttState = 'ready';
+          console.log(`[AI-DAEMON] NVIDIA ${sttEngineName} (isolated native C++ worker) READY`);
+          return true;
+        } catch (e) {
+          lastParakeetErr = e.message || String(e);
+          console.error('[AI-DAEMON] Parakeet worker failed, falling back to Whisper Tiny:', lastParakeetErr);
+        }
+      } else {
+        lastParakeetErr = 'Parakeet ONNX files missing';
       }
     }
 
@@ -236,7 +291,7 @@ async function ensureStt() {
         device: 'cpu',
         session_options: { intraOpNumThreads: 3 },
       });
-      sttEngineName = 'whisper-small.en';
+      sttEngineName = 'whisper-tiny.en';
       sttState = 'ready';
       if (typeof global.gc === 'function') { try { global.gc(); } catch {} }
       console.log(`[AI-DAEMON] ${WHISPER_FALLBACK_MODEL} fallback STT READY (CPU ONNX, 3 threads)`);
@@ -503,6 +558,7 @@ const server = http.createServer(async (req, res) => {
         kokoroErr,
         whisper: sttState,
         whisperErr: sttErr,
+        parakeetErr: lastParakeetErr,
         sttEngine: sttEngineName,
         sttQueueDepth: sttQueuedCount,
         workerRssMb: lastWorkerRssMb,

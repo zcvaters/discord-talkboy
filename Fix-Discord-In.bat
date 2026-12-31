@@ -199,17 +199,18 @@ if ($tbRoot) {
             try { & $npmCmd install --no-audit --no-fund } finally { Pop-Location }
         }
 
-        $parakeetEnc = Join-Path $aiDir 'models\sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8\encoder.int8.onnx'
-        $dlScript    = Join-Path $tbRoot 'scripts\Download-ParakeetModel.ps1'
-        if (-not (Test-Path $parakeetEnc) -and (Test-Path $dlScript)) {
-            Write-Host "  [!] Local Parakeet TDT STT model missing -- downloading now (~500 MB one-time, 10x faster & prevents Whisper CPU lag!)..." -ForegroundColor Yellow
+        $parakeetTurbo = Join-Path $aiDir 'models\sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8\model.int8.onnx'
+        $dlScript      = Join-Path $tbRoot 'scripts\Download-ParakeetModel.ps1'
+        $turboOk       = (Test-Path $parakeetTurbo) -and ((Get-Item $parakeetTurbo).Length -ge 125MB)
+        if (-not $turboOk -and (Test-Path $dlScript)) {
+            Write-Host "  [*] Installing <100ms Parakeet 110M Turbo STT model (~99 MB, replaces 7900ms Whisper fallback!)..." -ForegroundColor Yellow
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $dlScript
         }
 
         $aiHealthy = $false
         try {
             $aiSt = Invoke-RestMethod -Uri 'http://127.0.0.1:42070/status' -TimeoutSec 3
-            if ($aiSt.ok -and $aiSt.whisper -eq 'ready' -and $aiSt.sttEngine -eq 'parakeet-tdt-0.6b-v2') {
+            if ($aiSt.ok -and $aiSt.whisper -eq 'ready' -and $aiSt.sttEngine -eq 'parakeet-110m-turbo') {
                 $aiHealthy = $true
                 Write-Host "  [OK] Local AI Daemon is SOLID & READY ($($aiSt.sttEngine))!" -ForegroundColor Green
             }

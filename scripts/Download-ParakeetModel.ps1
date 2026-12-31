@@ -10,19 +10,22 @@ $root      = Split-Path -Parent $PSScriptRoot
 $modelsDir = Join-Path $root 'scripts\ai-voice\models'
 New-Item -ItemType Directory -Path $modelsDir -Force | Out-Null
 
-# 1. NVIDIA Parakeet TDT 0.6B v2 (int8)
-$parakeetDir = Join-Path $modelsDir 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8'
-if (-not (Test-Path (Join-Path $parakeetDir 'encoder.int8.onnx'))) {
-    $tarPath = Join-Path $modelsDir 'parakeet-tdt-0.6b-v2-int8.tar.bz2'
-    $url     = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2'
-    Write-Host "Downloading NVIDIA Parakeet TDT 0.6B v2 (int8, ~460 MB)..." -ForegroundColor Cyan
+# 1. NVIDIA Parakeet TDT-CTC 110M Turbo (int8) — <100ms real-time gaming dictation, 315 MB RAM, full punctuation + timestamps!
+$parakeetDir = Join-Path $modelsDir 'sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8'
+$parakeetOnnx = Join-Path $parakeetDir 'model.int8.onnx'
+$parakeetValid = (Test-Path $parakeetOnnx) -and ((Get-Item $parakeetOnnx).Length -ge 125MB) -and (Test-Path (Join-Path $parakeetDir 'tokens.txt'))
+if (-not $parakeetValid) {
+    if (Test-Path $parakeetDir) { Remove-Item -LiteralPath $parakeetDir -Recurse -Force -ErrorAction SilentlyContinue }
+    $tarPath = Join-Path $modelsDir 'parakeet-110m-turbo-int8.tar.bz2'
+    $url     = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2'
+    Write-Host "Downloading NVIDIA Parakeet TDT-CTC 110M Turbo (int8, ~99 MB, <100ms dictation)..." -ForegroundColor Cyan
     & curl.exe -fL --retry 3 -o $tarPath $url
-    if ($LASTEXITCODE -ne 0) { throw "Parakeet download failed ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "Parakeet Turbo download failed ($LASTEXITCODE)" }
     & tar.exe -xjf $tarPath -C $modelsDir
-    if ($LASTEXITCODE -ne 0) { throw "Parakeet extraction failed ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "Parakeet Turbo extraction failed ($LASTEXITCODE)" }
     Remove-Item $tarPath -Force -ErrorAction SilentlyContinue
 } else {
-    Write-Host "Parakeet TDT 0.6B v2 (int8) already installed." -ForegroundColor Green
+    Write-Host "Parakeet 110M Turbo (int8) already installed." -ForegroundColor Green
 }
 
 # 2. WeSpeaker English VoxCeleb CAM++ Large-Margin Speaker Embedding ONNX (~28 MB)
