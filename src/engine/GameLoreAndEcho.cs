@@ -266,12 +266,231 @@ namespace DiscordTalkboy
             return s;
         }
 
+        // 8. Standalone CS2 Flashbang Concussion Pop + 2945 Hz Tinnitus Ear-Ring
+        public static float[] GenCs2FlashbangTinnitus()
+        {
+            int frames = (int)(SR * 1.75);
+            float[] s = new float[frames * 2];
+            var rnd = new Random(2945);
+            for (int f = 0; f < frames; f++)
+            {
+                double t = f / (double)SR;
+                float v = 0f;
+                if (t < 0.16)
+                {
+                    v += (((float)rnd.NextDouble() * 2f - 1f) * 0.92f
+                        + (float)Math.Sin(2.0 * Math.PI * (145.0 * Math.Exp(-t * 22.0) + 46.0) * t) * 0.82f)
+                        * (float)Math.Exp(-t * 24.0);
+                }
+                float ringEnv = (float)(Math.Min(1.0, t / 0.025) * Math.Exp(-t * 1.15) * Math.Max(0.0, 1.0 - t / 1.75));
+                v += (float)Math.Sin(2.0 * Math.PI * 2945.0 * t) * 0.28f * ringEnv;
+                v = (float)Math.Tanh(v * 1.18f) * 0.86f;
+                s[f * 2] = v; s[f * 2 + 1] = v;
+            }
+            return s;
+        }
+
+        // 9. Fake CS2 Vote-Kick Ballot Chime + Rapid F1 Yes Votes (instant Discord VC panic!)
+        public static float[] GenCs2VoteKick()
+        {
+            int frames = (int)(SR * 1.65);
+            float[] s = new float[frames * 2];
+            // Vote popup chime at 0.02s, then 4 teammates slamming F1 (ascending crisp UI ticks!)
+            double[] f1Times = new double[] { 0.42, 0.68, 0.88, 1.03 };
+            double[] f1Freqs = new double[] { 784.0, 880.0, 987.77, 1174.66 };
+            for (int f = 0; f < frames; f++)
+            {
+                double t = f / (double)SR;
+                float v = 0f;
+
+                // Source 2 vote popup double-tone alert
+                if (t >= 0.02 && t < 0.13)
+                {
+                    double dt = t - 0.02;
+                    v += ((float)Math.Sin(2.0 * Math.PI * 523.25 * dt) * 0.45f
+                        + (float)Math.Sin(2.0 * Math.PI * 659.25 * dt) * 0.25f) * (float)Math.Exp(-dt * 18.0);
+                }
+                else if (t >= 0.14 && t < 0.30)
+                {
+                    double dt = t - 0.14;
+                    v += ((float)Math.Sin(2.0 * Math.PI * 698.46 * dt) * 0.45f
+                        + (float)Math.Sin(2.0 * Math.PI * 1046.5 * dt) * 0.20f) * (float)Math.Exp(-dt * 14.0);
+                }
+
+                // Rapid F1 "YES" ticks
+                for (int k = 0; k < f1Times.Length; k++)
+                {
+                    double dt = t - f1Times[k];
+                    if (dt >= 0.0 && dt < 0.085)
+                    {
+                        float env = (dt < 0.003) ? (float)(dt / 0.003) : (float)Math.Exp(-dt * 30.0);
+                        v += ((float)Math.Sin(2.0 * Math.PI * f1Freqs[k] * dt)
+                            + 0.24f * (float)Math.Sin(2.0 * Math.PI * f1Freqs[k] * 2.0 * dt)) * env * 0.50f;
+                    }
+                }
+
+                // Vote passed boot chord at 1.24s
+                if (t >= 1.24)
+                {
+                    double dt = t - 1.24;
+                    float env = (float)(Math.Min(1.0, dt / 0.008) * Math.Exp(-dt * 5.2));
+                    v += ((float)Math.Sin(2.0 * Math.PI * 196.0 * dt) * 0.45f
+                        + (float)Math.Sin(2.0 * Math.PI * 146.83 * dt) * 0.40f
+                        + (float)Math.Sin(2.0 * Math.PI * 587.33 * dt) * 0.18f) * env;
+                }
+
+                v = (float)Math.Tanh(v * 1.28f) * 0.85f;
+                s[f * 2] = v; s[f * 2 + 1] = v;
+            }
+            return s;
+        }
+
+        // 10. CS2 Defusal Kit Wire-Snip Chirp -> Tension Pulse -> Defused Confirmation Chime
+        public static float[] GenCs2DefuseKit()
+        {
+            int frames = (int)(SR * 1.35);
+            float[] s = new float[frames * 2];
+            var rnd = new Random(5050);
+            for (int f = 0; f < frames; f++)
+            {
+                double t = f / (double)SR;
+                float v = 0f;
+
+                // Crisp CT kit clip activate
+                if (t >= 0.02 && t < 0.09)
+                {
+                    double dt = t - 0.02;
+                    v += (float)Math.Sin(2.0 * Math.PI * 1240.0 * dt) * (float)Math.Exp(-dt * 38.0) * 0.42f;
+                }
+                if (t >= 0.08 && t < 0.14)
+                {
+                    double dt = t - 0.08;
+                    v += (((float)rnd.NextDouble() * 2f - 1f) * 0.55f) * (float)Math.Exp(-dt * 65.0);
+                }
+
+                // Rapid kit wire-probe ticks
+                double[] ticks = new double[] { 0.24, 0.40, 0.54, 0.67, 0.78 };
+                for (int i = 0; i < ticks.Length; i++)
+                {
+                    double dt = t - ticks[i];
+                    if (dt >= 0.0 && dt < 0.036)
+                    {
+                        v += (float)Math.Sin(2.0 * Math.PI * (2400.0 + i * 160.0) * dt) * (float)Math.Exp(-dt * 55.0) * 0.34f;
+                    }
+                }
+
+                // Clean triumphant defuse confirm chord (C6 + E6 + G6)
+                if (t >= 0.90)
+                {
+                    double dt = t - 0.90;
+                    float env = (float)(Math.Min(1.0, dt / 0.008) * Math.Exp(-dt * 4.5));
+                    v += ((float)Math.Sin(2.0 * Math.PI * 1046.5 * dt) * 0.34f
+                        + (float)Math.Sin(2.0 * Math.PI * 1318.5 * dt) * 0.28f
+                        + (float)Math.Sin(2.0 * Math.PI * 1568.0 * dt) * 0.24f) * env;
+                }
+
+                v = (float)Math.Tanh(v * 1.25f) * 0.85f;
+                s[f * 2] = v; s[f * 2 + 1] = v;
+            }
+            return s;
+        }
+
+        // 11. CS2 AWP Boom Shot + Crisp Metallic Bolt-Action Re-Chamber ("BOOM ... chk-chk!")
+        public static float[] GenCs2AwpShot()
+        {
+            int frames = (int)(SR * 1.28);
+            float[] s = new float[frames * 2];
+            var rnd = new Random(4750);
+            double subPhase = 0.0;
+            for (int f = 0; f < frames; f++)
+            {
+                double t = f / (double)SR;
+                float v = 0f;
+
+                // Supersonic crack + heavy cannon boom
+                if (t < 0.62)
+                {
+                    double sf = 38.0 + 160.0 * Math.Exp(-t * 28.0);
+                    subPhase += 2.0 * Math.PI * sf / SR;
+                    float sub = (float)Math.Sin(subPhase) * (float)Math.Exp(-t * 6.5) * 1.15f;
+                    float crack = ((float)rnd.NextDouble() * 2f - 1f) * (float)Math.Exp(-t * 14.0) * 0.95f;
+                    float snap = (t < 0.028) ? ((float)rnd.NextDouble() * 2f - 1f) * 0.95f : 0f;
+                    v += sub + crack * 0.72f + snap * 0.45f;
+                }
+
+                // Metallic bolt cycle at 0.72s & 0.89s
+                double[] clicks = new double[] { 0.72, 0.89 };
+                double[] cFreqs = new double[] { 2150.0, 2680.0 };
+                for (int i = 0; i < clicks.Length; i++)
+                {
+                    double dt = t - clicks[i];
+                    if (dt >= 0.0 && dt < 0.085)
+                    {
+                        float metal = (float)Math.Sin(2.0 * Math.PI * cFreqs[i] * dt) * 0.24f
+                                    + (((float)rnd.NextDouble() * 2f - 1f) * 0.50f);
+                        v += metal * (float)Math.Exp(-dt * 42.0) * 0.55f;
+                    }
+                }
+
+                v = (float)Math.Tanh(v * 1.45f) * 0.88f;
+                s[f * 2] = v; s[f * 2 + 1] = v;
+            }
+            return s;
+        }
+
+        // 12. CS2 Zeus x27 Electric Arc Zap
+        public static float[] GenCs2ZeusZap()
+        {
+            int frames = (int)(SR * 0.58);
+            float[] s = new float[frames * 2];
+            var rnd = new Random(27);
+            for (int f = 0; f < frames; f++)
+            {
+                double t = f / (double)SR;
+                float env = (float)(Math.Min(1.0, t / 0.005) * Math.Exp(-t * 5.8));
+                float saw = (float)(2.0 * ((t * 140.0) - Math.Floor(t * 140.0 + 0.5)));
+                float buzz = (float)Math.Sin(2.0 * Math.PI * 1950.0 * t + 4.5 * saw) * 0.45f;
+                float arc = (((float)rnd.NextDouble() * 2f - 1f) * ((f % 31 < 8) ? 0.95f : 0.22f)) * 0.65f;
+                float thud = (float)Math.Sin(2.0 * Math.PI * (120.0 * Math.Exp(-t * 16.0) + 45.0) * t) * 0.42f;
+                float v = (float)Math.Tanh((buzz + arc + thud) * env * 1.65f) * 0.84f;
+                s[f * 2] = v; s[f * 2 + 1] = v;
+            }
+            return s;
+        }
+
+        // 13. CS2 Round-Loss Low Brass Defeat Sting
+        public static float[] GenCs2RoundLoss()
+        {
+            int frames = (int)(SR * 1.35);
+            float[] s = new float[frames * 2];
+            for (int f = 0; f < frames; f++)
+            {
+                double t = f / (double)SR;
+                double noteHz = (t < 0.34) ? 146.83 : ((t < 0.68) ? 138.59 : 110.00); // D3 -> C#3 -> A2 doom descent
+                double localT = (t < 0.34) ? t : ((t < 0.68) ? (t - 0.34) : (t - 0.68));
+                double dur = (t < 0.68) ? 0.34 : 0.67;
+                float env = (float)(Math.Min(1.0, localT / 0.018) * Math.Exp(-localT * (t < 0.68 ? 2.4 : 2.9)) * Math.Max(0.0, 1.0 - (localT / dur) * 0.35));
+                float saw1 = (float)(2.0 * ((t * noteHz) - Math.Floor(t * noteHz + 0.5)));
+                float saw2 = (float)(2.0 * ((t * noteHz * 1.006) - Math.Floor(t * noteHz * 1.006 + 0.5)));
+                float sub = (float)Math.Sin(2.0 * Math.PI * noteHz * 0.5 * t) * 0.55f;
+                float v = (float)Math.Tanh(((saw1 + saw2) * 0.24f + sub) * env * 1.55f) * 0.84f;
+                s[f * 2] = v * 0.96f; s[f * 2 + 1] = v * 1.04f;
+            }
+            return s;
+        }
+
         public static float[] GenerateById(string stingId)
         {
             string k = (stingId ?? "").Trim().ToLowerInvariant();
             if (k == "c4") return GenCs2C4Detonation();
             if (k == "hev") return GenSourceHevFlatline();
             if (k == "dink") return GenCs2HeadshotDink();
+            if (k == "flashbang") return GenCs2FlashbangTinnitus();
+            if (k == "votekick" || k == "kick") return GenCs2VoteKick();
+            if (k == "defuse") return GenCs2DefuseKit();
+            if (k == "awp") return GenCs2AwpShot();
+            if (k == "zeus") return GenCs2ZeusZap();
+            if (k == "roundloss" || k == "loss") return GenCs2RoundLoss();
             if (k == "bell") return GenSoulsYouDiedBell();
             if (k == "shield") return GenHaloShieldBreak();
             if (k == "alert") return GenStealthAlertHit();
@@ -310,6 +529,11 @@ namespace DiscordTalkboy
             labelOut = (k == "c4") ? "CS2 C4 DETONATION CUT"
                      : (k == "hev") ? "SOURCE HEV FLATLINE CUT"
                      : (k == "dink") ? "CS2 DOUBLE-DINK CUT"
+                     : (k == "votekick" || k == "kick") ? "CS2 VOTE-KICK F1 CUT"
+                     : (k == "defuse") ? "CS2 DEFUSE KIT CUT"
+                     : (k == "awp") ? "CS2 AWP BOLT CUT"
+                     : (k == "zeus") ? "CS2 ZEUS ZAP CUT"
+                     : (k == "roundloss" || k == "loss") ? "CS2 ROUND-LOSS CUT"
                      : (k == "bell") ? "YOU DIED DOOM CUT"
                      : (k == "shield") ? "MJOLNIR SHIELD-BREAK CUT"
                      : "CAUGHT ALERT (!) CUT";
@@ -561,26 +785,36 @@ namespace DiscordTalkboy
             return Math.Min(36, 22 + (hits - 1) * 10);
         }
 
-        // Picks the right authentic In-Game Audio Sting ("hev", "c4", "flashbang", "dink", "bell", "shield", "alert") for a real voice clip!
+        // Picks the right authentic In-Game Audio Sting ("hev", "c4", "flashbang", "dink", "votekick", "defuse", "awp", "zeus", "roundloss", "bell", "shield", "alert") for a real voice clip!
         public static string PickContextualGameSting(GameLoreProfile game, string lowerQuote)
         {
             string gid = (game != null ? game.Id : "cs2") ?? "cs2";
-            if (HasAny(lowerQuote, "flash", "flashed", "blind", "my eyes", "white") && (gid == "cs2" || gid == "valorant" || gid == "cod" || gid == "siege"))
+            if (HasAny(lowerQuote, "flash", "flashed", "blind", "my eyes", "full white") && (gid == "cs2" || gid == "valorant" || gid == "cod" || gid == "siege"))
                 return "flashbang";
-            if (HasAny(lowerQuote, "dead", "died", "dying", "killed", "kill me", "one hp"))
+            if (gid == "cs2" && HasAny(lowerQuote, "kick", "f1", "vote kick", "trolling", "throwing", "grief"))
+                return "votekick";
+            if (gid == "cs2" && HasAny(lowerQuote, "defuse", "no kit", "fake defuse", "ninja", "stick it", "ten seconds", "5 seconds"))
+                return "defuse";
+            if (gid == "cs2" && HasAny(lowerQuote, "zeus", "taser", "knife", "backstab"))
+                return "zeus";
+            if (gid == "cs2" && HasAny(lowerQuote, "awp", "whiff", "missed", "noscope", "scout", "missed him"))
+                return "awp";
+            if (gid == "cs2" && HasAny(lowerQuote, "eco", "save", "nice try", "choke", "lost", "we lose"))
+                return "roundloss";
+            if (HasAny(lowerQuote, "dead", "died", "dying", "killed", "kill me", "one hp", "he's low", "hes low", "one shot"))
             {
                 if (gid == "eldenring") return "bell";
                 if (gid == "halo") return "shield";
                 return "hev"; // Iconic Source Engine HEV flatline!
             }
-            if (HasAny(lowerQuote, "bomb", "plant", "go in", "rush", "site", "blow", "b site", "a site") && (gid == "cs2" || gid == "valorant" || gid == "helldivers2"))
+            if (HasAny(lowerQuote, "bomb", "plant", "rush b", "b site", "a site", "blow") && (gid == "cs2" || gid == "valorant" || gid == "helldivers2"))
                 return "c4";
-            if (HasAny(lowerQuote, "head", "dink", "awp", "deagle", "one tap", "peek") && (gid == "cs2" || gid == "valorant" || gid == "tarkov"))
+            if (HasAny(lowerQuote, "head", "dink", "deagle", "one tap", "peek") && (gid == "cs2" || gid == "valorant" || gid == "tarkov"))
                 return "dink";
 
             string[] avail = (game != null && game.Stings != null && game.Stings.Length > 0)
                 ? game.Stings
-                : new string[] { "hev", "c4", "dink", "alert" };
+                : new string[] { "hev", "c4", "dink", "votekick" };
             lock (_lock)
             {
                 return avail[_rng.Next(avail.Length)];
@@ -588,7 +822,7 @@ namespace DiscordTalkboy
         }
 
         // Smart Auto-Echo Gold Director:
-        // Prioritizes 1.0x real-voice surgical cuts + authentic in-game audio stings (HEV flatline, C4 boom, Flashbang tinnitus)
+        // Prioritizes 1.0x real-voice surgical cuts + authentic in-game audio stings (HEV flatline, C4 boom, Flashbang tinnitus, Vote Kick!)
         // + razor-short 1.5s iconic game lines!
         public static string PickSmartEchoStyle(
             string autoEchoMode,
@@ -603,11 +837,11 @@ namespace DiscordTalkboy
         {
             string m = (autoEchoMode ?? "smart").Trim().ToLowerInvariant();
             if (m == "slow" || m == "talkboy") return "talkboy";
-            if (m == "lore")
+            if (m == "lore" || m == "cs2")
             {
-                // Alternate between Real-Voice + Authentic Game Audio Sting (HEV Flatline / C4 / Flashbang) and 1.5s Iconic Game Line!
-                bool hasStingKw = HasAny(lowerQuote, "dead", "flash", "blind", "bomb", "go in", "rush", "peek");
-                return (hasStingKw || NextInt(100) < 52) ? "game_sting" : "lore_line";
+                // Alternate between Real-Voice + Authentic Game Audio Sting (HEV / C4 / Flashbang / Vote-Kick / Defuse / AWP) and 1.5s Iconic Game Line!
+                bool hasStingKw = HasAny(lowerQuote, "dead", "died", "flash", "blind", "my eyes", "bomb", "plant", "defuse", "no kit", "rush", "peek", "kick", "f1", "awp", "whiff", "zeus", "knife", "one hp", "eco", "save");
+                return (hasStingKw || NextInt(100) < 58) ? "game_sting" : "lore_line";
             }
 
             bool onlyCuts = (m == "cuts");
@@ -750,24 +984,36 @@ namespace DiscordTalkboy
                 ProcessNames = new string[] { "cs2", "csgo" },
                 LoreKeywords = new string[]
                 {
-                    "mirage", "inferno", "nuke", "dust", "anubis", "ancient", "vertigo", "overpass", "train", "cache",
-                    "banana", "palace", "connector", "catwalk", "heaven", "apps", "b site", "a site", "mid", "ramp", "vent",
-                    "awp", "deagle", "ak", "m4", "zeus", "karambit", "molly", "molotov", "flash", "flashed", "smoke", "kit", "defuse", "bomb",
-                    "eco", "force buy", "save", "premier", "faceit", "gaben", "subtick", "vac", "spinbot", "silver", "global", "case", "clutch", "one tap", "green", "door"
+                    "mirage", "inferno", "nuke", "dust", "dust2", "anubis", "ancient", "vertigo", "overpass", "train", "cache",
+                    "banana", "palace", "connector", "catwalk", "heaven", "apps", "apartments", "b site", "a site", "t spawn", "ct spawn",
+                    "underpass", "jungle", "ticket", "boiler", "squeaky", "mid", "ramp", "vent",
+                    "awp", "deagle", "ak", "m4", "zeus", "taser", "karambit", "molly", "molotov", "flash", "flashed", "pop flash", "team flash",
+                    "smoke", "kit", "no kit", "defuse", "fake defuse", "ninja", "bomb", "eco", "force buy", "full buy", "half buy",
+                    "premier", "faceit", "gaben", "valve", "subtick", "64 tick", "hitreg", "vac", "spinbot", "walling", "aimbot",
+                    "silver", "global", "case", "clutch", "one tap", "wide swing", "ferrari peek", "prefire", "noscope", "wallbang",
+                    "door stuck", "vote kick", "f1", "body block", "whiff", "whiffed", "baiting", "nice try", "rush b", "one hp", "he's low"
                 },
-                Stings = new string[] { "hev", "c4", "flashbang", "dink" },
+                Stings = new string[] { "hev", "c4", "flashbang", "dink", "votekick", "defuse", "awp", "zeus", "roundloss" },
                 Lines = new GameLoreLine[]
                 {
-                    new GameLoreLine { Tag = "CS Lore • Tense1983", Text = "Green! Green, what is your problem Green?! Me say alone ramp!", Voice = "k_fenrir", Persona = "clean", Style = "rage", TriggerWords = "ramp,green,alone,troll,team,idiot,stupid" },
+                    new GameLoreLine { Tag = "CS Lore • Tense1983", Text = "Green! Green, what is your problem Green?! Me say alone ramp!", Voice = "k_fenrir", Persona = "clean", Style = "rage", TriggerWords = "ramp,green,alone,troll,idiot,stupid" },
                     new GameLoreLine { Tag = "CS Lore • Door Stuck", Text = "Door stuck! Door stuck! Please! I beg you!", Voice = "k_puck", Persona = "clean", Style = "hype", TriggerWords = "stuck,block,blocking,move,get out,way,door" },
-                    new GameLoreLine { Tag = "CS Lore • Valve Pasta", Text = "Shots one to five: clearly missed. Shots six to nine: missed due to recoil.", Voice = "brian", Persona = "clean", Style = "deadpan", TriggerWords = "miss,whiff,hit,subtick,shot,spray,how did,aim" },
-                    new GameLoreLine { Tag = "CS Lore • Phoon", Text = "Admin, he's doing it sideways!", Voice = "k_puck", Persona = "clean", Style = "hype", TriggerWords = "cheat,hack,wall,bhop,fast,mid,ivy,connector" },
-                    new GameLoreLine { Tag = "CS Lore • s1mple", Text = "Why you bully me, everyone asking?", Voice = "k_adam", Persona = "clean", Style = "natural", TriggerWords = "bitch,fuck,shut,bully,mean,toxic,crying" },
-                    new GameLoreLine { Tag = "CS Radio", Text = "Get out of there, it's gonna blow!", Voice = "k_michael", Persona = "radio", Style = "hype", PostSting = "c4", TriggerWords = "bomb,plant,site,run,save,go in,let's go" },
-                    new GameLoreLine { Tag = "CS Radio", Text = "Sector clear. Not clear! Not clear!", Voice = "k_george", Persona = "sas", Style = "hype", TriggerWords = "clear,push,go,dead,behind,rush" },
-                    new GameLoreLine { Tag = "CS Radio", Text = "Negative.", Voice = "k_michael", Persona = "radio", Style = "deadpan", TriggerWords = "drop,buy,can you,let's,choice" },
-                    new GameLoreLine { Tag = "CS Lore • Ruski Comms", Text = "Rush B, do not stop my friend!", Voice = "k_adam", Persona = "radio", Style = "hype", TriggerWords = "b,rush,push,go in" },
-                    new GameLoreLine { Tag = "CS Announcer", Text = "Counter-Terrorists win.", Voice = "christopher", Persona = "clean", Style = "deadpan" }
+                    new GameLoreLine { Tag = "CS Lore • Valve Pasta", Text = "Shots one to five: clearly missed. Shots six to nine: missed due to recoil.", Voice = "brian", Persona = "clean", Style = "deadpan", TriggerWords = "miss,missed,whiff,subtick,shot,spray,how did,aim,reg,hitreg" },
+                    new GameLoreLine { Tag = "CS Lore • Phoon", Text = "Admin, he's doing it sideways!", Voice = "k_puck", Persona = "clean", Style = "hype", TriggerWords = "cheat,hack,wall,walling,bhop,fast,ivy,connector,sideways" },
+                    new GameLoreLine { Tag = "CS Lore • s1mple", Text = "Why you bully me, everyone asking?", Voice = "k_adam", Persona = "clean", Style = "natural", TriggerWords = "bitch,shut up,bully,mean,toxic,crying" },
+                    new GameLoreLine { Tag = "CS Radio", Text = "Get out of there, it's gonna blow!", Voice = "k_michael", Persona = "radio", Style = "hype", PostSting = "c4", TriggerWords = "bomb,plant,site,run,blow,explosion" },
+                    new GameLoreLine { Tag = "CS Announcer", Text = "Bomb has been defused.", Voice = "christopher", Persona = "radio", Style = "deadpan", PostSting = "defuse", TriggerWords = "defuse,ninja,stick,kit,fake defuse" },
+                    new GameLoreLine { Tag = "CS2 • Vote Kick", Text = "Okay, that's an F1 from me.", Voice = "brian", Persona = "clean", Style = "deadpan", PostSting = "votekick", TriggerWords = "kick,f1,vote,throw,throwing,trolling,grief,my bad,sorry" },
+                    new GameLoreLine { Tag = "CS2 • No Kit", Text = "Ten seconds. No kit. Good luck.", Voice = "k_george", Persona = "sas", Style = "deadpan", PostSting = "c4", TriggerWords = "kit,defuse,time,seconds,clutch" },
+                    new GameLoreLine { Tag = "CS2 • Subtick", Text = "Gaben himself just deleted that bullet.", Voice = "k_adam", Persona = "clean", Style = "deadpan", PostSting = "awp", TriggerWords = "subtick,tick,hitreg,reg,awp,noscope,lag,ping,packet" },
+                    new GameLoreLine { Tag = "CS Radio", Text = "Sector clear. Not clear! Not clear!", Voice = "k_george", Persona = "sas", Style = "hype", TriggerWords = "clear,push,behind,flank,rotate" },
+                    new GameLoreLine { Tag = "CS Bot", Text = "Negative.", Voice = "k_michael", Persona = "radio", Style = "deadpan", TriggerWords = "drop,buy,boost,can you,save" },
+                    new GameLoreLine { Tag = "CS Bot", Text = "Hold this position.", Voice = "k_michael", Persona = "radio", Style = "deadpan", TriggerWords = "push,rush,swing,peek,go in" },
+                    new GameLoreLine { Tag = "CS Lore • Ruski Comms", Text = "Rush B, do not stop my friend!", Voice = "k_adam", Persona = "radio", Style = "hype", TriggerWords = "rush b,going b,b site,rush" },
+                    new GameLoreLine { Tag = "CS2 • Dry Peek", Text = "Why are we dry peeking mid every round?", Voice = "k_lewis", Persona = "sas", Style = "deadpan", TriggerWords = "mid,peek,swing,dead,died,one tap" },
+                    new GameLoreLine { Tag = "CS2 • Save AWP", Text = "Save the AWP, bro! Do not re-peek!", Voice = "k_fenrir", Persona = "radio", Style = "hype", PostSting = "awp", TriggerWords = "awp,save,eco,force,money" },
+                    new GameLoreLine { Tag = "CS2 • Flashbang", Text = "Throwing flash — wait, sorry team.", Voice = "k_puck", Persona = "radio", Style = "hype", PostSting = "flashbang", TriggerWords = "flash,flashed,blind,my eyes,white" },
+                    new GameLoreLine { Tag = "CS Announcer", Text = "Terrorists win.", Voice = "christopher", Persona = "radio", Style = "deadpan", PostSting = "roundloss", TriggerWords = "lost,lose,choke,eco,nt,nice try" }
                 }
             });
 

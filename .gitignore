@@ -5,10 +5,11 @@ dist/
 *.pdb
 *.log
 
-# Local user settings, squad speaker voiceprints & reactive trigger rules (NEVER commit)
+# Local user settings, squad speaker voiceprints, reactive triggers & GSI auth token (NEVER commit)
 config/settings.json
 config/triggers.json
 config/speakers.json
+config/cs2_gsi_token.txt
 
 # Node AI helper dependencies & cached local ONNX model weights
 scripts/ai-voice/node_modules/

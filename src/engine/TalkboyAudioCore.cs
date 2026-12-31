@@ -31,6 +31,7 @@ namespace DiscordTalkboy
         public readonly ReactiveRuleStore Triggers;
         public readonly SquadSpeakerRegistry Speakers;
         public readonly Cs2ChatBridge Cs2Chat;
+        public readonly Cs2GsiBridge Cs2Gsi;
         public readonly TalkboyAutoUpdater Updater;
         private readonly object _backfillLock = new object();
         private readonly List<string> _recentClapbackFiles = new List<string>();
@@ -95,8 +96,13 @@ namespace DiscordTalkboy
         public volatile string GameLoreOverride = "auto";   // auto | cs2 | deadlock | halo | ...
         public volatile bool AutoCs2Chat = true;            // Automatically post spoken Discord Auto-Clips into CS2 chat!
         public volatile string Cs2ChatChannel = "all";      // all (say) | team (say_team)
-        public volatile string Cs2ChatStyle = "discord";    // discord ([Discord] “...”) | raw (“...”) | attribution
+        public volatile string Cs2ChatStyle = "discord";    // discord | raw | attribution | radio | caught
         public volatile bool Cs2ChatIncludeSelf = false;    // Default false so auto-leak exposes Discord friends, not your own callouts
+        public volatile bool Cs2ChatFilter = true;          // Filter out laugh-only filler & clipped fragments from auto-leaks
+        public volatile int Cs2ChatCooldownSec = 14;        // Minimum spacing between auto-leaks so CS2 chat stays funny, not spammy
+        public volatile string Cs2ChatTiming = "instant";   // instant | safe (wait for death/freezetime/round-over when GSI live)
+        public volatile bool Cs2GsiTrolls = true;           // Trigger authentic CS2 audio stings on live GSI match events
+        public volatile bool Cs2GsiChat = false;            // Optional: auto-post funny GSI event roasts to CS2 [TEAM] chat
         public volatile string AutoClipTriggers = "";
 
         private readonly object _settingsLock = new object();
@@ -200,6 +206,16 @@ namespace DiscordTalkboy
             Triggers = new ReactiveRuleStore(TriggersPath);
             Speakers = new SquadSpeakerRegistry(SpeakersPath);
             Cs2Chat = new Cs2ChatBridge();
+            Cs2Chat.AutoSendCooldownSec = Cs2ChatCooldownSec;
+            Cs2Gsi = new Cs2GsiBridge(Path.Combine(ProjectRoot, "config", "cs2_gsi_token.txt"));
+            Cs2Gsi.OnMatchEvent = HandleCs2GsiMatchEvent;
+            Cs2Gsi.OnSafeChatWindow = HandleCs2SafeChatWindow;
+            try
+            {
+                string cfgDir = Cs2Chat.ResolveCs2CfgDir();
+                if (!string.IsNullOrEmpty(cfgDir)) Cs2Gsi.EnsureGsiConfigInstalled(cfgDir);
+            }
+            catch { }
             Updater = new TalkboyAutoUpdater(ProjectRoot, delegate { try { Dispose(); } catch { } });
             LoadAutoClipsIndex();
             PreStageLatestClipForCs2Chat();
@@ -333,9 +349,18 @@ namespace DiscordTalkboy
                 if (cfg.ContainsKey("cs2ChatStyle"))
                 {
                     string cs = (Convert.ToString(cfg["cs2ChatStyle"]) ?? "discord").Trim().ToLowerInvariant();
-                    if (cs == "discord" || cs == "raw" || cs == "attribution") Cs2ChatStyle = cs;
+                    if (cs == "discord" || cs == "raw" || cs == "attribution" || cs == "radio" || cs == "caught") Cs2ChatStyle = cs;
                 }
                 if (cfg.ContainsKey("cs2ChatIncludeSelf")) Cs2ChatIncludeSelf = Convert.ToBoolean(cfg["cs2ChatIncludeSelf"]);
+                if (cfg.ContainsKey("cs2ChatFilter")) Cs2ChatFilter = Convert.ToBoolean(cfg["cs2ChatFilter"]);
+                if (cfg.ContainsKey("cs2ChatCooldownSec")) Cs2ChatCooldownSec = Math.Max(3, Math.Min(90, Convert.ToInt32(cfg["cs2ChatCooldownSec"])));
+                if (cfg.ContainsKey("cs2ChatTiming"))
+                {
+                    string ct = (Convert.ToString(cfg["cs2ChatTiming"]) ?? "instant").Trim().ToLowerInvariant();
+                    if (ct == "instant" || ct == "safe") Cs2ChatTiming = ct;
+                }
+                if (cfg.ContainsKey("cs2GsiTrolls")) Cs2GsiTrolls = Convert.ToBoolean(cfg["cs2GsiTrolls"]);
+                if (cfg.ContainsKey("cs2GsiChat")) Cs2GsiChat = Convert.ToBoolean(cfg["cs2GsiChat"]);
                 if (cfg.ContainsKey("autoClipTriggers")) AutoClipTriggers = Convert.ToString(cfg["autoClipTriggers"]) ?? "";
 
                 if (cfg.ContainsKey("captureMode"))
@@ -388,6 +413,11 @@ namespace DiscordTalkboy
                     cfg["cs2ChatChannel"] = Cs2ChatChannel ?? "all";
                     cfg["cs2ChatStyle"] = Cs2ChatStyle ?? "discord";
                     cfg["cs2ChatIncludeSelf"] = Cs2ChatIncludeSelf;
+                    cfg["cs2ChatFilter"] = Cs2ChatFilter;
+                    cfg["cs2ChatCooldownSec"] = Cs2ChatCooldownSec;
+                    cfg["cs2ChatTiming"] = Cs2ChatTiming ?? "instant";
+                    cfg["cs2GsiTrolls"] = Cs2GsiTrolls;
+                    cfg["cs2GsiChat"] = Cs2GsiChat;
                     cfg["autoClipTriggers"] = AutoClipTriggers ?? "";
                     cfg["captureMode"] = CaptureMode;
                     cfg["voiceFocus"] = VoiceFocus;
@@ -1003,13 +1033,20 @@ namespace DiscordTalkboy
 
                     LastActionMsg = string.Format("AUTO-CLIPPED {0}({1} GOLD): \"{2}\"", isMic ? "[YOU] " : "", score, displayQuote);
 
-                    // Auto-leak quoted Discord Auto-Clips straight into CS2 in-game text chat (say / say_team)!
+                    // Auto-leak worthy quoted Discord Auto-Clips straight into CS2 in-game text chat (say / say_team)!
                     if (AutoCs2Chat && (!isMic || Cs2ChatIncludeSelf) && Cs2Chat != null && Cs2ChatBridge.IsSpokenVerbalQuote(quote))
                     {
                         string spkId = Speakers != null ? Speakers.GetClipSpeakerId(fileName) : "";
                         string spkLbl = (Speakers != null && !string.IsNullOrEmpty(spkId)) ? Speakers.GetSpeakerLabel(spkId) : "";
+                        bool safeNow = (Cs2ChatTiming != "safe") || (Cs2Gsi == null) || Cs2Gsi.IsSafeToAutoChat();
+                        string mapName = (Cs2Gsi != null) ? Cs2Gsi.GetActiveMapPretty() : "";
+                        Cs2Chat.AutoSendCooldownSec = Cs2ChatCooldownSec;
                         string cs2Msg;
-                        if (Cs2Chat.StageAndSendQuote(quote, spkLbl, Cs2ChatChannel, Cs2ChatStyle, true, out cs2Msg))
+                        if (Cs2Chat.StageAndSendQuote(quote, spkLbl, Cs2ChatChannel, Cs2ChatStyle, true, true, Cs2ChatFilter, safeNow, mapName, out cs2Msg))
+                        {
+                            LastActionMsg = cs2Msg;
+                        }
+                        else if (!string.IsNullOrEmpty(cs2Msg))
                         {
                             LastActionMsg = cs2Msg;
                         }
@@ -1111,10 +1148,11 @@ namespace DiscordTalkboy
                 }
 
                 string lower = (heard ?? "").ToLowerInvariant();
-                // If the live phrase explicitly yelled "dead", "flash", "blind", or "bomb" AND we have their real voice clip,
-                // hit their actual 1.0x voice with the authentic game audio sting (Source HEV Flatline / CS2 Flashbang Tinnitus / C4 Boom)!
+                // If the live phrase explicitly hit a CS2/game audio moment AND we have their real voice clip,
+                // hit their actual 1.0x voice with the authentic game audio sting (HEV Flatline / Flashbang / C4 / Vote-Kick / Defuse / AWP / Zeus)!
                 bool preferPureGameSting = (realVoice != null && realVoice.Length >= 7200) &&
-                    (lower.Contains("dead") || lower.Contains("flash") || lower.Contains("blind") || lower.Contains("my eyes"));
+                    (lower.Contains("dead") || lower.Contains("died") || lower.Contains("flash") || lower.Contains("blind") || lower.Contains("my eyes") ||
+                     lower.Contains("zeus") || lower.Contains("taser") || (game.Id == "cs2" && (lower.Contains("f1") || lower.Contains("vote kick") || lower.Contains("defuse") || lower.Contains("no kit"))));
 
                 if (preferPureGameSting)
                 {
@@ -1190,11 +1228,16 @@ namespace DiscordTalkboy
                 {
                     for (int i = 0; i < _autoClips.Count; i++)
                     {
-                        string q = _autoClips[i].ContainsKey("quote") ? Convert.ToString(_autoClips[i]["quote"]) : "";
-                        if (Cs2ChatBridge.IsSpokenVerbalQuote(q))
+                        var c = _autoClips[i];
+                        bool isMic = c.ContainsKey("origin") && string.Equals(Convert.ToString(c["origin"]), "mic", StringComparison.OrdinalIgnoreCase);
+                        if (isMic && !Cs2ChatIncludeSelf) continue;
+                        string q = c.ContainsKey("quote") ? Convert.ToString(c["quote"]) : "";
+                        string skipWhy;
+                        bool worthy = Cs2ChatFilter ? Cs2ChatBridge.IsWorthyAutoLeakQuote(q, out skipWhy) : Cs2ChatBridge.IsSpokenVerbalQuote(q);
+                        if (worthy)
                         {
                             bestQuote = q;
-                            string fn = _autoClips[i].ContainsKey("file") ? Convert.ToString(_autoClips[i]["file"]) : "";
+                            string fn = c.ContainsKey("file") ? Convert.ToString(c["file"]) : "";
                             if (Speakers != null && !string.IsNullOrEmpty(fn))
                                 bestSpk = Speakers.GetSpeakerLabel(Speakers.GetClipSpeakerId(fn));
                             break;
@@ -1204,10 +1247,126 @@ namespace DiscordTalkboy
                 if (!string.IsNullOrEmpty(bestQuote))
                 {
                     string unused;
-                    Cs2Chat.StageAndSendQuote(bestQuote, bestSpk, Cs2ChatChannel, Cs2ChatStyle, false, out unused);
+                    Cs2Chat.StageAndSendQuote(bestQuote, bestSpk, Cs2ChatChannel, Cs2ChatStyle, false, false, false, true, "", out unused);
                 }
             }
             catch { }
+        }
+
+        private void HandleCs2SafeChatWindow()
+        {
+            if (Cs2Chat == null || !AutoCs2Chat) return;
+            try
+            {
+                string msg;
+                if (Cs2Chat.FlushPendingSafeQuote(out msg) && !string.IsNullOrEmpty(msg))
+                    LastActionMsg = msg;
+            }
+            catch { }
+        }
+
+        private void HandleCs2GsiMatchEvent(Cs2GsiEventArgs ev)
+        {
+            if (ev == null || !Cs2GsiTrolls) return;
+            try
+            {
+                if (!string.IsNullOrEmpty(ev.StingId) && !IsPlaying())
+                {
+                    float[] sfx = GameAudioStings.GenerateById(ev.StingId);
+                    if (sfx != null && sfx.Length > 480)
+                    {
+                        PlayRawProcessed(sfx, false, false, "CS2 GSI [" + ev.Description + "] -> " + ev.StingId.ToUpperInvariant());
+                    }
+                }
+                if (Cs2GsiChat && Cs2Chat != null && !string.IsNullOrEmpty(ev.SuggestedTeamChat))
+                {
+                    string mapName = Cs2Gsi != null ? Cs2Gsi.GetActiveMapPretty() : "";
+                    string cs2Msg;
+                    Cs2Chat.StageAndSendQuote(ev.SuggestedTeamChat, "", "team", "raw", true, false, false, true, mapName, out cs2Msg);
+                }
+            }
+            catch { }
+        }
+
+        // One-click CS2-Only Troll Mode: activates CS2 chat leaker + CS2-only audio stings/lore + curated CS2 voice triggers
+        // + CS2 GSI event trolls while keeping ALL non-CS2 effects (mic voice changer, ambience, gaslight, auto-punctuate) OFF!
+        public Dictionary<string, object> EnableCs2TrollsOnly()
+        {
+            // Turn OFF non-CS2 live trolls
+            SetLiveMicFx("off");
+            SetAmbience("off", null);
+            SetStealthGaslight("off");
+            SetAutoPunctuate("off");
+
+            // Pin Auto-Clip + Auto-Echo + Lore strictly to CS2
+            GameLoreOverride = "cs2";
+            AutoClipEnabled = true;
+            AutoEchoGold = true;
+            AutoEchoMode = "lore"; // Strict game-lore + authentic game stings (NO random brainrot/spongebob/choir/slow-mo!)
+            AutoCs2Chat = true;
+            Cs2ChatFilter = true;
+            Cs2GsiTrolls = true;
+            if (Cs2Chat != null)
+            {
+                Cs2Chat.AutoSendCooldownSec = Cs2ChatCooldownSec;
+                Cs2Chat.EnsureAutoexecBindsInstalled();
+                string cfgDir = Cs2Chat.ResolveCs2CfgDir();
+                if (Cs2Gsi != null && !string.IsNullOrEmpty(cfgDir)) Cs2Gsi.EnsureGsiConfigInstalled(cfgDir);
+            }
+
+            // Install curated CS2-only voice-activated rules & arm Triggers master switch
+            if (Triggers != null)
+            {
+                var existing = Triggers.GetSnapshot();
+                var arr = existing.ContainsKey("rules") ? (existing["rules"] as List<Dictionary<string, object>>) : null;
+                if (arr != null)
+                {
+                    foreach (var r in arr)
+                    {
+                        string rid = r.ContainsKey("id") ? Convert.ToString(r["id"]) : "";
+                        if (!string.IsNullOrEmpty(rid)) Triggers.DeleteRule(rid);
+                    }
+                }
+                var cs2Rules = new[]
+                {
+                    new Dictionary<string, object> { { "id", "r_cs2_lag" },    { "name", "CS2 Lag / Subtick -> Fake Disconnect" },   { "keywords", "lag, lagging, my ping, high ping, packet loss, subtick, 64 tick, sixty four tick, hit reg" }, { "action", "sfx" }, { "target", "dc" },        { "line", "" }, { "cooldownSec", 22 }, { "enabled", true } },
+                    new Dictionary<string, object> { { "id", "r_cs2_flash" },  { "name", "CS2 Team Flash -> Flashbang Tinnitus" },   { "keywords", "team flash, nice flash, flashed me, full blind, i'm blind, im blind, my eyes" },                  { "action", "sfx" }, { "target", "flashbang" }, { "line", "" }, { "cooldownSec", 20 }, { "enabled", true } },
+                    new Dictionary<string, object> { { "id", "r_cs2_kick" },   { "name", "CS2 Vote Kick -> F1 Ballot Chime" },       { "keywords", "vote kick, kick him, kick me, press f1, f1 please, f1 bro, he's throwing, trolling" },              { "action", "sfx" }, { "target", "votekick" },  { "line", "" }, { "cooldownSec", 24 }, { "enabled", true } },
+                    new Dictionary<string, object> { { "id", "r_cs2_dead" },   { "name", "CS2 Death / 1HP Lie -> HEV Flatline" },    { "keywords", "i'm dead, im dead, i just died, one hp, he's low, hes low, one shot" },                           { "action", "sfx" }, { "target", "hev" },       { "line", "" }, { "cooldownSec", 20 }, { "enabled", true } },
+                    new Dictionary<string, object> { { "id", "r_cs2_bomb" },   { "name", "CS2 Bomb / Rush B -> C4 Detonation" },     { "keywords", "plant the bomb, bomb is down, rush b, going b, b site, a site" },                                 { "action", "sfx" }, { "target", "c4" },        { "line", "" }, { "cooldownSec", 24 }, { "enabled", true } },
+                    new Dictionary<string, object> { { "id", "r_cs2_defuse" }, { "name", "CS2 Defuse / No Kit -> Kit Chime" },       { "keywords", "defuse, no kit, fake defuse, ninja defuse, stick it" },                                             { "action", "sfx" }, { "target", "defuse" },    { "line", "" }, { "cooldownSec", 24 }, { "enabled", true } },
+                    new Dictionary<string, object> { { "id", "r_cs2_whiff" },  { "name", "CS2 AWP Whiff -> AWP Boom + Bolt" },       { "keywords", "i whiffed, nice whiff, missed him, how did i miss, my awp, i missed" },                             { "action", "sfx" }, { "target", "awp" },       { "line", "" }, { "cooldownSec", 22 }, { "enabled", true } },
+                    new Dictionary<string, object> { { "id", "r_cs2_door" },   { "name", "CS2 Door Stuck -> Classic CS Lore" },      { "keywords", "door stuck, body block, blocking me, get out of the way, move bro" },                               { "action", "lore" }, { "target", "cs2" },      { "line", "" }, { "cooldownSec", 30 }, { "enabled", true } }
+                };
+                for (int i = cs2Rules.Length - 1; i >= 0; i--) Triggers.AddOrUpdateRule(cs2Rules[i]);
+                Triggers.SetMasterEnabled(true);
+            }
+
+            SaveSettings();
+            LastActionMsg = "CS2-ONLY TROLL MODE ACTIVE — Chat Leaker + CS2 Audio Stings + CS2 Triggers + GSI Ready! (Non-CS2 FX OFF)";
+            return GetStatusSnapshot();
+        }
+
+        public Dictionary<string, object> SendLiveStatRoastToCs2Chat(string channelOverride)
+        {
+            if (Cs2Gsi == null || !Cs2Gsi.IsLive())
+            {
+                LastActionMsg = "Waiting for CS2 GSI data — restart CS2 once so gamestate_integration_talkboy.cfg loads!";
+                return GetStatusSnapshot();
+            }
+            string roast = Cs2Gsi.BuildStatRoast(GetFreshLiveCaption());
+            if (string.IsNullOrEmpty(roast)) { LastActionMsg = "No active match stats yet."; return GetStatusSnapshot(); }
+            return SendQuoteToCs2Chat(roast, "", channelOverride ?? Cs2ChatChannel, "raw");
+        }
+
+        public Dictionary<string, object> SendNextQueuedCs2Quote()
+        {
+            if (Cs2Chat == null) { LastActionMsg = "CS2 chat bridge unavailable."; return GetStatusSnapshot(); }
+            string mapName = Cs2Gsi != null ? Cs2Gsi.GetActiveMapPretty() : "";
+            string msg;
+            Cs2Chat.SendNextQueuedQuote(Cs2ChatChannel, Cs2ChatStyle, mapName, out msg);
+            LastActionMsg = msg;
+            return GetStatusSnapshot();
         }
 
         public Dictionary<string, object> SendQuoteToCs2Chat(string quote, string speakerLabel, string channelOverride, string styleOverride)
@@ -1215,8 +1374,9 @@ namespace DiscordTalkboy
             if (Cs2Chat == null) { LastActionMsg = "CS2 chat bridge unavailable."; return GetStatusSnapshot(); }
             string ch = !string.IsNullOrEmpty(channelOverride) ? channelOverride : Cs2ChatChannel;
             string st = !string.IsNullOrEmpty(styleOverride) ? styleOverride : Cs2ChatStyle;
+            string mapName = Cs2Gsi != null ? Cs2Gsi.GetActiveMapPretty() : "";
             string msg;
-            Cs2Chat.StageAndSendQuote(quote, speakerLabel, ch, st, true, out msg);
+            Cs2Chat.StageAndSendQuote(quote, speakerLabel, ch, st, true, false, false, true, mapName, out msg);
             LastActionMsg = msg;
             return GetStatusSnapshot();
         }
@@ -1259,7 +1419,13 @@ namespace DiscordTalkboy
             res["cs2ChatChannel"] = Cs2ChatChannel ?? "all";
             res["cs2ChatStyle"] = Cs2ChatStyle ?? "discord";
             res["cs2ChatIncludeSelf"] = Cs2ChatIncludeSelf;
+            res["cs2ChatFilter"] = Cs2ChatFilter;
+            res["cs2ChatCooldownSec"] = Cs2ChatCooldownSec;
+            res["cs2ChatTiming"] = Cs2ChatTiming ?? "instant";
+            res["cs2GsiTrolls"] = Cs2GsiTrolls;
+            res["cs2GsiChat"] = Cs2GsiChat;
             if (Cs2Chat != null) res["cs2Chat"] = Cs2Chat.GetSnapshot();
+            if (Cs2Gsi != null) res["cs2Gsi"] = Cs2Gsi.GetSnapshot();
             res["gameLore"] = GetGameLoreSnapshot();
             res["triggers"] = AutoClipTriggers ?? "";
             var enriched = new List<Dictionary<string, object>>();
@@ -4280,11 +4446,18 @@ namespace DiscordTalkboy
             s["cs2ChatChannel"] = Cs2ChatChannel ?? "all";
             s["cs2ChatStyle"] = Cs2ChatStyle ?? "discord";
             s["cs2ChatIncludeSelf"] = Cs2ChatIncludeSelf;
+            s["cs2ChatFilter"] = Cs2ChatFilter;
+            s["cs2ChatCooldownSec"] = Cs2ChatCooldownSec;
+            s["cs2ChatTiming"] = Cs2ChatTiming ?? "instant";
+            s["cs2GsiTrolls"] = Cs2GsiTrolls;
+            s["cs2GsiChat"] = Cs2GsiChat;
             if (Cs2Chat != null)
             {
                 s["cs2ChatSentCount"] = Cs2Chat.SentCount;
+                s["cs2ChatFilteredCount"] = Cs2Chat.FilteredCount;
                 s["cs2ChatLastLine"] = Cs2Chat.LastFormattedLine ?? "";
             }
+            if (Cs2Gsi != null) s["cs2Gsi"] = Cs2Gsi.GetSnapshot();
             s["discordIsolated"] = DiscordProcessIsolated;
             s["discordPid"] = CapturedDiscordPid;
             s["voiceFocus"] = VoiceFocus;

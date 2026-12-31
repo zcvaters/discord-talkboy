@@ -39,6 +39,12 @@ namespace DiscordTalkboy
             if (k == "c4") return GameAudioStings.GenCs2C4Detonation();
             if (k == "hev") return GameAudioStings.GenSourceHevFlatline();
             if (k == "dink") return GameAudioStings.GenCs2HeadshotDink();
+            if (k == "flashbang") return GameAudioStings.GenCs2FlashbangTinnitus();
+            if (k == "votekick" || k == "kick") return GameAudioStings.GenCs2VoteKick();
+            if (k == "defuse") return GameAudioStings.GenCs2DefuseKit();
+            if (k == "awp") return GameAudioStings.GenCs2AwpShot();
+            if (k == "zeus") return GameAudioStings.GenCs2ZeusZap();
+            if (k == "roundloss" || k == "loss") return GameAudioStings.GenCs2RoundLoss();
             if (k == "bell") return GameAudioStings.GenSoulsYouDiedBell();
             if (k == "shield") return GameAudioStings.GenHaloShieldBreak();
             return GenCensorBeep(0.55);

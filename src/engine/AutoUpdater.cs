@@ -13,7 +13,7 @@ namespace DiscordTalkboy
 {
     public class TalkboyAutoUpdater : IDisposable
     {
-        public const string DefaultVersion = "1.0.5";
+        public const string DefaultVersion = "1.1.0";
         private const string LatestReleaseApiUrl = "https://api.github.com/repos/zcvaters/discord-talkboy/releases/latest";
         private const string AllowedDownloadPrefix = "https://github.com/zcvaters/discord-talkboy/releases/download/";
         private const string FallbackReleasesPageUrl = "https://github.com/zcvaters/discord-talkboy/releases/latest";

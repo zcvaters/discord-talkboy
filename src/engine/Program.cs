@@ -219,6 +219,38 @@ namespace DiscordTalkboy
                 if (path == "/api/phrases") { WriteJson(resp, _audio.GetPhrasesSnapshot()); return; }
                 if (path == "/api/autoclips") { WriteJson(resp, _audio.GetAutoClipsSnapshot()); return; }
                 if (path == "/api/cs2chat") { WriteJson(resp, _audio.Cs2Chat.GetSnapshot()); return; }
+                if (path == "/api/cs2/gsi" && string.Equals(req.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+                {
+                    WriteJson(resp, _audio.Cs2Gsi != null ? _audio.Cs2Gsi.GetSnapshot() : new Dictionary<string, object> { { "live", false } });
+                    return;
+                }
+                if (path == "/api/cs2/gsi" && string.Equals(req.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Official Valve CS2 Game State Integration webhook: localhost-only + constant-time JSON auth.token check!
+                    if (!req.IsLocal || _audio.Cs2Gsi == null)
+                    {
+                        resp.StatusCode = 403;
+                        WriteJson(resp, new Dictionary<string, object> { { "error", "Forbidden" } });
+                        return;
+                    }
+                    if (req.ContentLength64 > 262144)
+                    {
+                        resp.StatusCode = 413;
+                        WriteJson(resp, new Dictionary<string, object> { { "error", "Payload too large" } });
+                        return;
+                    }
+                    string gsiBody;
+                    using (var sr = new StreamReader(req.InputStream, Encoding.UTF8)) gsiBody = sr.ReadToEnd();
+                    int gsiCode; string gsiErr;
+                    if (!_audio.Cs2Gsi.ProcessPayload(gsiBody, out gsiCode, out gsiErr))
+                    {
+                        resp.StatusCode = gsiCode;
+                        WriteJson(resp, new Dictionary<string, object> { { "error", gsiErr } });
+                        return;
+                    }
+                    WriteJson(resp, new Dictionary<string, object> { { "ok", true } });
+                    return;
+                }
                 if (path == "/api/lore") { WriteJson(resp, _audio.GetGameLoreSnapshot()); return; }
                 if (path == "/api/speakers") { WriteJson(resp, _audio.Speakers.GetSnapshot()); return; }
                 if (path == "/api/triggers") { WriteJson(resp, _audio.Triggers.GetSnapshot()); return; }
@@ -314,6 +346,21 @@ namespace DiscordTalkboy
                     WriteJson(resp, _audio.SendLiveOrLatestQuoteToCs2Chat());
                     return;
                 }
+                if (path == "/api/cs2/trolls-only")
+                {
+                    WriteJson(resp, _audio.EnableCs2TrollsOnly());
+                    return;
+                }
+                if (path == "/api/cs2/next-quote")
+                {
+                    WriteJson(resp, _audio.SendNextQueuedCs2Quote());
+                    return;
+                }
+                if (path == "/api/cs2/roast-stats")
+                {
+                    WriteJson(resp, _audio.SendLiveStatRoastToCs2Chat(req.QueryString["channel"]));
+                    return;
+                }
                 if (path == "/api/cs2chat/send")
                 {
                     string q = req.QueryString["quote"];
@@ -350,13 +397,26 @@ namespace DiscordTalkboy
                     if (req.QueryString["cs2Style"] != null)
                     {
                         string cs = req.QueryString["cs2Style"].Trim().ToLowerInvariant();
-                        if (cs == "discord" || cs == "raw" || cs == "attribution") _audio.Cs2ChatStyle = cs;
+                        if (cs == "discord" || cs == "raw" || cs == "attribution" || cs == "radio" || cs == "caught") _audio.Cs2ChatStyle = cs;
                     }
                     if (req.QueryString["cs2Self"] != null) _audio.Cs2ChatIncludeSelf = req.QueryString["cs2Self"] == "1";
+                    if (req.QueryString["cs2Filter"] != null) _audio.Cs2ChatFilter = req.QueryString["cs2Filter"] == "1";
+                    if (req.QueryString["cs2Cooldown"] != null)
+                    {
+                        _audio.Cs2ChatCooldownSec = Math.Max(3, Math.Min(90, (int)ParseLong(req.QueryString["cs2Cooldown"], 14)));
+                        if (_audio.Cs2Chat != null) _audio.Cs2Chat.AutoSendCooldownSec = _audio.Cs2ChatCooldownSec;
+                    }
+                    if (req.QueryString["cs2Timing"] != null)
+                    {
+                        string ct = req.QueryString["cs2Timing"].Trim().ToLowerInvariant();
+                        if (ct == "instant" || ct == "safe") _audio.Cs2ChatTiming = ct;
+                    }
+                    if (req.QueryString["cs2GsiTrolls"] != null) _audio.Cs2GsiTrolls = req.QueryString["cs2GsiTrolls"] == "1";
+                    if (req.QueryString["cs2GsiChat"] != null) _audio.Cs2GsiChat = req.QueryString["cs2GsiChat"] == "1";
                     if (req.QueryString["echoMode"] != null)
                     {
                         string em = req.QueryString["echoMode"].Trim().ToLowerInvariant();
-                        if (em == "smart" || em == "lore" || em == "cuts" || em == "slow") _audio.AutoEchoMode = em;
+                        if (em == "smart" || em == "lore" || em == "cs2" || em == "cuts" || em == "slow") _audio.AutoEchoMode = em;
                     }
                     if (req.QueryString["voiceSource"] != null)
                     {

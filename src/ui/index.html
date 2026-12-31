@@ -1028,6 +1028,12 @@
           <div class="section-sub">Zero-latency generated sound effects — fire directly into Discord</div>
         </div>
         <div class="sfx-grid">
+          <button class="sfx-btn" onclick="playSfx('votekick')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>CS2 Vote Kick (F1!)</button>
+          <button class="sfx-btn" onclick="playSfx('flashbang')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>CS2 Flashbang Ring</button>
+          <button class="sfx-btn" onclick="playSfx('defuse')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/></svg>CS2 Defuse Kit</button>
+          <button class="sfx-btn" onclick="playSfx('awp')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="5"/><line x1="12" y1="2" x2="12" y2="6"/></svg>CS2 AWP + Bolt</button>
+          <button class="sfx-btn" onclick="playSfx('zeus')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>CS2 Zeus Zap</button>
+          <button class="sfx-btn" onclick="playSfx('roundloss')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/><polyline points="17 18 23 18 23 12"/></svg>CS2 Round Loss</button>
           <button class="sfx-btn" onclick="playSfx('c4')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/></svg>CS2 C4 Fast-Beep</button>
           <button class="sfx-btn" onclick="playSfx('hev')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12h4l3-9 4 18 3-9h6"/></svg>Source HEV Flatline</button>
           <button class="sfx-btn" onclick="playSfx('dink')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>CS2 Headshot Dink</button>
@@ -1155,14 +1161,15 @@
             <div class="section-sub">Silently transcribes your friends' wildest Discord quotes via 90ms Parakeet TDT and automatically posts them straight into CS2 [ALL] text chat (zero movement freeze!).</div>
           </div>
           <div class="flex-row">
+            <button class="btn btn-sm btn-primary" style="background:linear-gradient(90deg,rgba(245,158,11,0.28),rgba(16,185,129,0.24));border-color:rgba(245,158,11,0.6);color:#fef3c7" onclick="enableCs2TrollsOnly()" title="Enable ONLY CS2 trolls: Chat Leaker + CS2 Audio Stings/Lore + CS2 Auto-Reactions + CS2 GSI (turns OFF mic FX, ambience &amp; gaslight!)">CS2 Only Mode</button>
             <button class="btn btn-sm btn-primary" id="btnAutoEnable" onclick="toggleAutoClip()">Auto-Clip: ON</button>
             <button class="btn btn-sm btn-primary" id="btnAutoCs2Chat" style="background:rgba(16,185,129,0.24);border-color:rgba(16,185,129,0.6);color:#a7f3d0" onclick="toggleAutoCs2Chat()" title="Automatically posts newly captured Discord Auto-Clip quotes straight into CS2 text chat!">CS2 Auto-Chat: ON</button>
-            <button class="btn btn-sm" id="btnAutoEcho" onclick="toggleAutoEcho()" title="Automatically fires Audio Echoes on Gold moments (keep OFF for silent Discord -> CS2 Chat leaking!)">Auto-Echo Audio: OFF</button>
+            <button class="btn btn-sm" id="btnAutoEcho" onclick="toggleAutoEcho()" title="Automatically fires Audio Echoes on Gold moments (pinned to CS2 stings in CS2 Only Mode!)">Auto-Echo Audio: OFF</button>
             <button class="btn btn-sm btn-danger" onclick="clearAutoClips()">Clear All</button>
           </div>
         </div>
 
-        <div class="toolbar" style="border-color:rgba(16,185,129,0.32); background:linear-gradient(90deg, rgba(16,185,129,0.09), rgba(0,0,0,0.26))">
+        <div class="toolbar" style="border-color:rgba(16,185,129,0.32); background:linear-gradient(90deg, rgba(16,185,129,0.09), rgba(0,0,0,0.26)); flex-wrap:wrap; gap:8px;">
           <div class="seg-wrap">
             <span class="seg-lbl" style="color:#6ee7b7">CS2 Chat</span>
             <div class="seg" id="cs2ChanSeg">
@@ -1173,14 +1180,40 @@
           <div class="seg-wrap">
             <span class="seg-lbl">Format</span>
             <div class="seg" id="cs2StyleSeg">
-              <button data-cstyle="discord" class="active-accent" onclick="setCs2ChatStyle('discord')" title="[Discord]: 'quote' (or [Discord] Tyler: 'quote' when homie is named!)">[Discord] Quote</button>
-              <button data-cstyle="raw" onclick="setCs2ChatStyle('raw')" title='Pure out-of-context “quote” with zero explanation'>Raw Quote</button>
-              <button data-cstyle="attribution" onclick="setCs2ChatStyle('attribution')" title='“quote” — teammate in Discord'>Receipt</button>
+              <button data-cstyle="discord" class="active-accent" onclick="setCs2ChatStyle('discord')" title="[Discord]: 'quote' (or [Discord] Tyler: 'quote')">[Discord]</button>
+              <button data-cstyle="raw" onclick="setCs2ChatStyle('raw')" title="Pure out-of-context quote">Raw</button>
+              <button data-cstyle="attribution" onclick="setCs2ChatStyle('attribution')" title="'quote' - guy in Discord">Receipt</button>
+              <button data-cstyle="radio" onclick="setCs2ChatStyle('radio')" title="(DISCORD) Name @ Map: 'quote'">Radio</button>
+              <button data-cstyle="caught" onclick="setCs2ChatStyle('caught')" title="[CAUGHT IN 4K] 'quote'">4K</button>
             </div>
           </div>
-          <div class="flex-row" style="gap:6px">
-            <button class="btn btn-sm btn-cyan" onclick="copyCs2ConsoleSetup()" title="Installed permanently in your CS2 autoexec.cfg! Click to copy 'exec autoexec' to paste once in CS2 console (~) for your currently running match.">Copy "exec autoexec" (Keys: = / F8)</button>
-            <button class="btn btn-sm btn-primary" onclick="sendLiveQuoteToCs2Chat()" title="Immediately send the latest Discord quote to CS2 chat (Ctrl+Alt+T)">Leak Last Quote <span class="kbd">^!T</span></button>
+          <div class="seg-wrap">
+            <span class="seg-lbl">Timing</span>
+            <div class="seg" id="cs2TimingSeg">
+              <button data-ctiming="instant" class="active-accent" onclick="setCs2ChatTiming('instant')" title="Post immediately while CS2 is focused">Instant</button>
+              <button data-ctiming="safe" onclick="setCs2ChatTiming('safe')" title="Wait until you die, freezetime, or round end when GSI is live">After Death</button>
+            </div>
+          </div>
+          <div class="seg-wrap">
+            <span class="seg-lbl">Cooldown</span>
+            <div class="seg" id="cs2CdSeg">
+              <button data-ccd="8" onclick="setCs2ChatCooldown(8)">8s</button>
+              <button data-ccd="14" class="active-accent" onclick="setCs2ChatCooldown(14)">14s</button>
+              <button data-ccd="25" onclick="setCs2ChatCooldown(25)">25s</button>
+              <button data-ccd="40" onclick="setCs2ChatCooldown(40)">40s</button>
+            </div>
+          </div>
+          <div class="flex-row" style="gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-sm btn-primary" id="btnCs2Filter" onclick="toggleCs2ChatFilter()" title="Filters out laugh-only filler ('hehe', 'oh wait', 'my bad') and clipped fragments from auto-leaks">Filter: ON</button>
+            <button class="btn btn-sm btn-cyan" id="btnCs2Gsi" onclick="toggleCs2GsiTrolls()" title="Trigger authentic CS2 audio stings on live GSI match events (flashed, death, bomb, 3K+, round loss)">GSI FX: ON</button>
+            <button class="btn btn-sm" id="btnCs2GsiChat" onclick="toggleCs2GsiChat()" title="Optional: auto-post cheeky team-chat excuses on GSI deaths/flashes">GSI Chat: OFF</button>
+            <span class="chip-status" id="cs2GsiPill" title="Live CS2 Game State Integration telemetry (100% VAC-safe localhost JSON)">
+              <span class="dot amber" id="cs2GsiDot"></span><span id="cs2GsiText">GSI: Waiting CS2</span>
+            </span>
+            <button class="btn btn-sm" onclick="sendCs2StatRoast()" title="Post a live CS2 match stat roast using GSI K/D/map/score">Stat Roast</button>
+            <button class="btn btn-sm" onclick="sendNextCs2Quote()" title="Cycle and send the next quote in your 8-quote buffer">Next Quote</button>
+            <button class="btn btn-sm btn-cyan" onclick="copyCs2ConsoleSetup()" title="Installed permanently in your CS2 autoexec.cfg! Click to copy 'exec autoexec'">Copy Binds</button>
+            <button class="btn btn-sm btn-primary" onclick="sendLiveQuoteToCs2Chat()" title="Immediately send the latest Discord quote to CS2 chat (Ctrl+Alt+T)">Leak Last <span class="kbd">^!T</span></button>
           </div>
         </div>
 
@@ -1895,7 +1928,7 @@ let captureMode = 'discord', voiceFocus = true, voiceBand = 'all', pauseGapMs = 
 let liveMicFx = 'off', ambienceMode = 'off', hearMyself = false, freezePhrases = false, hoveringPhrases = false;
 let autoTranscribe = true, txInFlight = new Set(), liveMicPeakSmooth = 0, beepPressed = false;
 let autoClipEnabled = true, autoClipThreshold = 58, autoEchoGold = false, autoEchoMode = 'smart', voiceSourceMode = 'both', gameLoreOverride = 'auto', gameLoreListPopulated = false, lastAutoSig = '';
-let autoCs2Chat = true, cs2ChatChannel = 'all', cs2ChatStyle = 'discord';
+let autoCs2Chat = true, cs2ChatChannel = 'all', cs2ChatStyle = 'discord', cs2ChatFilter = true, cs2ChatCooldownSec = 14, cs2ChatTiming = 'instant', cs2GsiTrolls = true, cs2GsiChat = false;
 let allAutoItems = [], autoFilterMode = 'all', cachedSoundsList = [], reactiveEnabled = false;
 let roastCharChoice = 'random', latestLiveCaption = '';
 let chopBankClips = [], chopStripPieces = [];
@@ -2161,10 +2194,17 @@ function syncGameLoreUI(gl) {
   }
   if (pillDot) pillDot.className = 'dot' + (gl.isLiveDetected ? '' : ' cyan');
 }
-function syncCs2ChatUI(enabled, chan, style) {
+function syncCs2ChatUI(enabled, chan, style, extra) {
   if (typeof enabled === 'boolean') autoCs2Chat = enabled;
   if (chan) cs2ChatChannel = chan;
   if (style) cs2ChatStyle = style;
+  if (extra) {
+    if (typeof extra.cs2ChatFilter === 'boolean') cs2ChatFilter = extra.cs2ChatFilter;
+    if (typeof extra.cs2ChatCooldownSec === 'number') cs2ChatCooldownSec = extra.cs2ChatCooldownSec;
+    if (extra.cs2ChatTiming) cs2ChatTiming = extra.cs2ChatTiming;
+    if (typeof extra.cs2GsiTrolls === 'boolean') cs2GsiTrolls = extra.cs2GsiTrolls;
+    if (typeof extra.cs2GsiChat === 'boolean') cs2GsiChat = extra.cs2GsiChat;
+  }
   const btn = document.getElementById('btnAutoCs2Chat');
   if (btn) {
     btn.textContent = autoCs2Chat ? 'CS2 Auto-Chat: ON' : 'CS2 Auto-Chat: OFF';
@@ -2172,12 +2212,50 @@ function syncCs2ChatUI(enabled, chan, style) {
     btn.style.borderColor = autoCs2Chat ? 'rgba(16,185,129,0.6)' : '';
     btn.style.color = autoCs2Chat ? '#a7f3d0' : '';
   }
+  const fBtn = document.getElementById('btnCs2Filter');
+  if (fBtn) {
+    fBtn.textContent = cs2ChatFilter ? 'Filter: ON' : 'Filter: OFF';
+    fBtn.className = 'btn btn-sm ' + (cs2ChatFilter ? 'btn-primary' : '');
+  }
+  const gBtn = document.getElementById('btnCs2Gsi');
+  if (gBtn) {
+    gBtn.textContent = cs2GsiTrolls ? 'GSI FX: ON' : 'GSI FX: OFF';
+    gBtn.className = 'btn btn-sm ' + (cs2GsiTrolls ? 'btn-cyan' : '');
+  }
+  const gcBtn = document.getElementById('btnCs2GsiChat');
+  if (gcBtn) {
+    gcBtn.textContent = cs2GsiChat ? 'GSI Chat: ON' : 'GSI Chat: OFF';
+    gcBtn.className = 'btn btn-sm ' + (cs2GsiChat ? 'btn-amber' : '');
+  }
   const topTxt = document.getElementById('cs2ChatTopBadge');
   const topDot = document.getElementById('cs2ChatDot');
   if (topTxt) topTxt.textContent = autoCs2Chat ? `CS2 [${cs2ChatChannel.toUpperCase()}]: ON` : 'CS2 Chat: OFF';
   if (topDot) topDot.className = 'dot' + (autoCs2Chat ? '' : ' amber');
   document.querySelectorAll('#cs2ChanSeg button[data-cchan]').forEach(b => b.className = (b.dataset.cchan === cs2ChatChannel ? 'active-accent' : ''));
   document.querySelectorAll('#cs2StyleSeg button[data-cstyle]').forEach(b => b.className = (b.dataset.cstyle === cs2ChatStyle ? 'active-accent' : ''));
+  document.querySelectorAll('#cs2TimingSeg button[data-ctiming]').forEach(b => b.className = (b.dataset.ctiming === cs2ChatTiming ? 'active-accent' : ''));
+  document.querySelectorAll('#cs2CdSeg button[data-ccd]').forEach(b => b.className = (parseInt(b.dataset.ccd, 10) === cs2ChatCooldownSec ? 'active-accent' : ''));
+  if (extra && extra.cs2Gsi) {
+    const g = extra.cs2Gsi;
+    const dot = document.getElementById('cs2GsiDot');
+    const txt = document.getElementById('cs2GsiText');
+    if (dot) dot.className = 'dot ' + (g.live ? '' : 'amber');
+    if (txt) {
+      if (g.live) {
+        const mp = g.map || 'CS2';
+        const hp = g.alive ? `${g.health}HP` : 'DEAD';
+        txt.textContent = `GSI: ${mp} ${g.ctScore}-${g.tScore} • ${g.kills}-${g.deaths} (${hp})`;
+      } else {
+        txt.textContent = g.cfgInstalled ? 'GSI: Restart CS2 once' : 'GSI: Waiting CS2';
+      }
+    }
+  }
+}
+async function enableCs2TrollsOnly() {
+  const s = await apiPost('/api/cs2/trolls-only');
+  applyStatus(s);
+  pollAutoClips(true);
+  try { renderTriggers(await apiGet('/api/triggers')); } catch {}
 }
 async function toggleAutoCs2Chat() {
   syncCs2ChatUI(!autoCs2Chat, cs2ChatChannel, cs2ChatStyle);
@@ -2191,6 +2269,37 @@ async function setCs2ChatChannel(ch) {
 async function setCs2ChatStyle(st) {
   syncCs2ChatUI(autoCs2Chat, cs2ChatChannel, st);
   await apiPost('/api/autoclips/config?cs2Style=' + encodeURIComponent(st));
+}
+async function setCs2ChatTiming(tm) {
+  syncCs2ChatUI(autoCs2Chat, cs2ChatChannel, cs2ChatStyle, { cs2ChatTiming: tm });
+  await apiPost('/api/autoclips/config?cs2Timing=' + encodeURIComponent(tm));
+}
+async function setCs2ChatCooldown(sec) {
+  syncCs2ChatUI(autoCs2Chat, cs2ChatChannel, cs2ChatStyle, { cs2ChatCooldownSec: sec });
+  await apiPost('/api/autoclips/config?cs2Cooldown=' + sec);
+}
+async function toggleCs2ChatFilter() {
+  cs2ChatFilter = !cs2ChatFilter;
+  syncCs2ChatUI(autoCs2Chat, cs2ChatChannel, cs2ChatStyle, { cs2ChatFilter });
+  await apiPost('/api/autoclips/config?cs2Filter=' + (cs2ChatFilter ? 1 : 0));
+}
+async function toggleCs2GsiTrolls() {
+  cs2GsiTrolls = !cs2GsiTrolls;
+  syncCs2ChatUI(autoCs2Chat, cs2ChatChannel, cs2ChatStyle, { cs2GsiTrolls });
+  await apiPost('/api/autoclips/config?cs2GsiTrolls=' + (cs2GsiTrolls ? 1 : 0));
+}
+async function toggleCs2GsiChat() {
+  cs2GsiChat = !cs2GsiChat;
+  syncCs2ChatUI(autoCs2Chat, cs2ChatChannel, cs2ChatStyle, { cs2GsiChat });
+  await apiPost('/api/autoclips/config?cs2GsiChat=' + (cs2GsiChat ? 1 : 0));
+}
+async function sendCs2StatRoast() {
+  const s = await apiPost('/api/cs2/roast-stats?channel=' + encodeURIComponent(cs2ChatChannel));
+  applyStatus(s);
+}
+async function sendNextCs2Quote() {
+  const s = await apiPost('/api/cs2/next-quote');
+  applyStatus(s);
 }
 async function sendQuoteToCs2Chat(quote, speaker) {
   const s = await apiPost('/api/cs2chat/send', JSON.stringify({ quote: quote || '', speaker: speaker || '', channel: cs2ChatChannel, style: cs2ChatStyle }));
@@ -2214,7 +2323,7 @@ async function pollAutoClips(force) {
     autoClipEnabled = !!data.enabled;
     autoClipThreshold = data.threshold || 58;
     autoEchoGold = !!data.autoEcho;
-    syncCs2ChatUI(typeof data.autoCs2Chat === 'boolean' ? data.autoCs2Chat : autoCs2Chat, data.cs2ChatChannel, data.cs2ChatStyle);
+    syncCs2ChatUI(typeof data.autoCs2Chat === 'boolean' ? data.autoCs2Chat : autoCs2Chat, data.cs2ChatChannel, data.cs2ChatStyle, data);
     if (data.autoEchoMode) {
       autoEchoMode = data.autoEchoMode;
       document.querySelectorAll('#echoModeSeg button[data-emode]').forEach(b => b.className = (b.dataset.emode === autoEchoMode ? 'active-accent' : ''));
@@ -3017,14 +3126,14 @@ function updateRuleTargetOptions() {
   const lineEl = document.getElementById('newRuleLine');
   sel.innerHTML = '';
   let opts = [];
-  if (act === 'lore') opts = [['active','Active Running Game Lore Faction (Auto-Detects CS2 / Deadlock / Halo / etc.)']];
+  if (act === 'lore') opts = [['cs2','Counter-Strike 2 Lore & Stings'],['active','Active Running Game Lore Faction (Auto-Detects CS2 / Deadlock / Halo / etc.)']];
   else if (act === 'songify') opts = [['whatchasay','"Whatcha Say" 5-Part Tragedy Choir'],['brainrot','TikTok Brainrot Stutter-Drop Hyper-Edit'],['talkbox','West Coast Daft Punk Talkbox'],['tpain','T-Pain R&B Slow Jam (TD-PSOLA v2)'],['ballad','Tragic Crying Piano Ballad']];
   else if (act === 'clapback') opts = [['fight','Cross-Homie Fight (Different Friend Snaps Back!)'],['selfown','Hypocrisy Self-Own (Their Own Past Clip!)']];
   else if (act === 'bleep') opts = [['bleep','Surgical First-Consonant Bleep (1kHz TV)']];
   else if (act === 'mocking') opts = [['mocking','Mocking SpongeBob Pitch-Wobble']];
   else if (act === 'caught4k') opts = [['caught4k','Mid-Sentence Cut + Scratch + Vine Boom']];
   else if (act === 'reverbslam') opts = [['reverbslam','1.85s Stadium Reverb + Sub Drop on Last Word']];
-  else if (act === 'sfx') opts = [['join','Fake Discord Voice Join'],['leave','Fake Discord Voice Leave'],['boom','Sub Bass Vine Boom'],['knock','Muffled Room Door Knock'],['dc','Fake Disconnect Tone'],['airhorn','Triple Airhorn'],['beep','1kHz Censor Beep'],['scratch','Vinyl Scratch']];
+  else if (act === 'sfx') opts = [['votekick','CS2 Vote Kick (F1 Ballot!)'],['flashbang','CS2 Flashbang + Tinnitus Ring'],['defuse','CS2 Defuse Kit + Chime'],['awp','CS2 AWP Boom + Bolt Cycle'],['zeus','CS2 Zeus x27 Zap'],['roundloss','CS2 Round-Loss Brass'],['c4','CS2 C4 Fast-Beep + Boom'],['hev','Source HEV Death Flatline'],['dink','CS2 Headshot Double-Dink'],['dc','Fake Disconnect Tone'],['join','Fake Discord Voice Join'],['leave','Fake Discord Voice Leave'],['boom','Sub Bass Vine Boom'],['knock','Muffled Room Door Knock'],['airhorn','Triple Airhorn'],['beep','1kHz Censor Beep'],['scratch','Vinyl Scratch']];
   else if (act === 'character' || act === 'roast') opts = [['random','Random Deadpan Voice'],['glados','GLaDOS (Portal 2)'],['price','Captain Price (CoD)'],['chief','Master Chief (Halo)'],['ghost','Ghost (CoD)'],['arthur','Arthur Morgan (RDR2)'],['kratos','Kratos (God of War)']];
   else if (act === 'echo') opts = [['mocking','Mocking SpongeBob Wobble'],['reverbslam','Last-Word Reverb Slam'],['talkboy','Talkboy Slow-Mo (0.72x)'],['chipmunk','Helium Chipmunk'],['deepfried','Deep-Fried Overdrive'],['dying','Dying Battery Slowdown']];
   else if (act === 'sound') opts = cachedSoundsList.map(s => [s.file, s.label]);
@@ -3551,7 +3660,7 @@ function applyStatus(s) {
   if (rnb) { rnb.style.display = s.reactiveEnabled ? 'inline-block' : 'none'; rnb.className = 'nav-badge live'; }
 
   if (s.voiceSourceMode) syncVoiceSourceUI(s.voiceSourceMode);
-  if (typeof s.autoCs2Chat === 'boolean') syncCs2ChatUI(s.autoCs2Chat, s.cs2ChatChannel, s.cs2ChatStyle);
+  if (typeof s.autoCs2Chat === 'boolean') syncCs2ChatUI(s.autoCs2Chat, s.cs2ChatChannel, s.cs2ChatStyle, s);
   if (s.autoEchoMode) {
     autoEchoMode = s.autoEchoMode;
     document.querySelectorAll('#echoModeSeg button[data-emode]').forEach(b => b.className = (b.dataset.emode === autoEchoMode ? 'active-accent' : ''));
